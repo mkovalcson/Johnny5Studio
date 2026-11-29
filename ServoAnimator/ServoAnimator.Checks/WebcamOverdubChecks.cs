@@ -42,7 +42,7 @@ internal static partial class Program
             "Replacing both logical axes removes direct piston keys within the interval");
 
         var app = new App(); app.InitializeComponent(); DisableTestStartup(app);
-        string model = Path.GetFullPath("ConfigTemplate/Models/Robots/Johnny5FullBody/johnny5_head.urdf");
+        string model = Path.GetFullPath("Config/Models/Robots/Johnny5FullBody/johnny5_head.urdf");
         var source = new RobotHeadView(deferModelLoad: true);
         source.SetServoConfiguration(new ServoConfiguration());
         source.InstallModel(model, UrdfScene.Load(model, optimizeExterior: false), new UrdfFraming());

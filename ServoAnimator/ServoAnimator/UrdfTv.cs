@@ -181,6 +181,41 @@ internal static class TvTimeline
     }
 }
 
+/// <summary>How a TV screen frames its picture, from an optional &lt;tv_screen .../&gt; in its URDF link:
+/// superellipse_exponent="n" gives the face's outline, |x/a|^n + |y/b|^n = 1 (0 = square corners), and
+/// background="#RRGGBB" the margin colour around a letterboxed picture (black when absent, as on a TV).
+/// Cached per file version.</summary>
+internal static class TvScreenShape
+{
+    internal readonly record struct Look(double Exponent, byte Red, byte Green, byte Blue);
+    private static readonly Dictionary<(string File, string Link), (DateTime Stamp, Look Look)> Cache = new();
+    internal static double Exponent(string urdf, string link) => Read(urdf, link).Exponent;
+    internal static Look Read(string urdf, string link)
+    {
+        if (string.IsNullOrWhiteSpace(urdf) || string.IsNullOrWhiteSpace(link) || !File.Exists(urdf)) return default;
+        var stamp = File.GetLastWriteTimeUtc(urdf);
+        lock (Cache)
+        {
+            if (Cache.TryGetValue((urdf, link), out var known) && known.Stamp == stamp) return known.Look;
+            Look look = default;
+            try
+            {
+                var element = System.Xml.Linq.XDocument.Load(urdf).Root?.Elements("link")
+                    .FirstOrDefault(l => (string)l.Attribute("name") == link)?.Element("tv_screen");
+                double exponent = 0;
+                if (double.TryParse((string)element?.Attribute("superellipse_exponent"), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) && n >= 1 && n <= 100) exponent = n;
+                string hex = ((string)element?.Attribute("background") ?? "").Trim().TrimStart('#');
+                look = hex.Length == 6 && int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int rgb)
+                    ? new(exponent, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb) : new(exponent, 0, 0, 0);
+            }
+            catch (Exception ex) when (ex is IOException or System.Xml.XmlException) { }
+            Cache[(urdf, link)] = (stamp, look);
+            return look;
+        }
+    }
+}
+
 /// <summary>Geometry of a flat box screen in world coordinates.</summary>
 internal sealed record TvScreen(Point3D Center, Vector3D Normal, Vector3D Right, Vector3D Up, double Width, double Height)
 {

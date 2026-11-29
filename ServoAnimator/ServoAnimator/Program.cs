@@ -25,6 +25,13 @@ namespace ServoAnimator
                 catch (Exception ex) { System.IO.File.WriteAllText(args[1],ex.ToString()); Environment.ExitCode=1; }
                 return;
             }
+            if (args.Length == 3 && args[0] == "--render-playback-check")
+            {
+                try { Dx11PlaybackChecks.Run(args[1], args[2]); }
+                catch (Exception ex) { System.IO.File.WriteAllText(args[2],ex.ToString()); Environment.ExitCode=1; }
+                return;
+            }
+            if(args.Length==4&&args[0]=="--prop-parity-check"){try{MainWindow.ExportPropParity(args[1],args[2],args[3]);}catch(Exception ex){System.IO.File.WriteAllText(args[3],ex.ToString());Environment.ExitCode=1;}return;}
             if (args.Length == 2 && args[0] == "--workspace-check")
             {
                 try { MainWindow.RunWorkspaceChecks(args[1]); }
@@ -38,6 +45,7 @@ namespace ServoAnimator
             }
             var app = new App();
             app.InitializeComponent();   // loads App.xaml (StartupUri -> MainWindow)
+            app.StartupUri = new Uri("MainWindow.xaml", UriKind.Relative);
             app.Run();
         }
     }

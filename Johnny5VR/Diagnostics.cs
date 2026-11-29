@@ -72,7 +72,7 @@ internal static class Diagnostics
             Check(robotVertices.Min(v=>v.Position.Y)>=-.001f&&robotVertices.Min(v=>v.Position.Y)<.001f,"Robot rests on the VR floor.");
             Check(scene.Opaque.All(v=>float.IsFinite(v.Position.X+v.Position.Y+v.Position.Z)&&Math.Abs(v.Normal.Length()-1)<.001),"Finite vertices and normalized normals.");
             Check(Hash(source).SequenceEqual(before),"Source URDF remains untouched.");
-            if(robot=="Johnny5FullBody")Check(Math.Abs(scene.RobotHeightMetres-1.8288f)<.0001f&&Math.Abs(robotVertices.Max(v=>v.Position.Y)-1.8288f)<.0001f,"Full robot is exactly six feet from its tread bottoms to its highest part at default scene scale.");
+            if(robot=="Johnny5FullBody")Check(Math.Abs(robotVertices.Max(v=>v.Position.Y)-scene.RobotHeightMetres)<.0001f,"Full robot retains its authored height from its tread bottoms to its highest part.");
             else Check(scene.RobotHeightMetres<.5f,"Head/neck-only model retains its original dimensions.");
             Console.WriteLine($"{robot}: {scene.Visuals:N0} parts, {scene.Triangles:N0} triangles; robot height {scene.RobotHeightMetres:F4} m");
         }

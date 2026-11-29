@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Runtime.InteropServices;
 using ServoAnimator;
 using Johnny5.VrBridge;
@@ -12,7 +12,6 @@ internal sealed partial class VrBodyMotion:IDisposable
     internal readonly FollowNeutralSettings Neutrals=new();
     internal readonly FollowNeutralMapper NeutralMapper=new();
     internal readonly FollowInputSettings InputTuning=new();
-    internal readonly FollowHands Hands=new();
     internal bool TuningSpeeds {get;set;}
     private ulong panel;
     private long nextPaint;
@@ -21,6 +20,7 @@ internal sealed partial class VrBodyMotion:IDisposable
     private Matrix4x4? calibrationWorld;
     private Matrix4x4 viewerOrigin=Matrix4x4.Identity;
     private Vector3 virtualViewer,overheadCenter;
+    internal readonly FollowHands Hands=new();
     private bool hasRobotView,mirrorFacing=true;
     internal bool MirrorFacing=>mirrorFacing;
     internal void UpdateView(Matrix4x4 head,Matrix4x4 origin,VrPoseState? pose,float floor,float height)
@@ -114,6 +114,7 @@ internal sealed partial class VrBodyMotion:IDisposable
     internal int Countdown=>countdownUntil==0?0:(int)Math.Max(0,(countdownUntil-CountdownClock()+999)/1000);
     private string recordingRequest="";
     private bool recordingRequested,recordingActive;
+    internal bool BufferPreparing {get;set;}
     private long recordingDeadline;
     internal VrPoseState? LatestPose {get;private set;}
     internal void StartRecording(bool overdub,int countdownSeconds=0)
@@ -234,6 +235,7 @@ internal sealed partial class VrBodyMotion:IDisposable
         if(pose!=null&&sentIds.Contains(pose.LastRequest)&&pose.Message.StartsWith("Body capture error:",StringComparison.Ordinal)){Stop(pose.Message);return;}
         if(recordingRequested)
         {
+            if(BufferPreparing){Status="Preparing local recording · Editor preview traffic suspended…";return;}
             if(pose?.Recording==true){recordingRequested=false;recordingActive=true;token=pose.Token;}
             else if(pose?.LastRequest==recordingRequest&&pose.RecordingMessage.StartsWith("Recording error:",StringComparison.Ordinal)){recordingRequested=false;Stop(pose.RecordingMessage);return;}
             else if(Environment.TickCount64>recordingDeadline){Stop("Recording did not start. Check the editor, then try again.");return;}
@@ -280,7 +282,7 @@ internal sealed partial class VrBodyMotion:IDisposable
         var drive=TuningSpeeds||Hands.Manual?(Forward:0f,Turn:0f):FollowStickRouting.Robot(input);
         solver!.Drive(Locomotion.DeadZone(drive.Forward)*Speeds.Get("URDFStageTravel"),Locomotion.DeadZone(drive.Turn)*Speeds.Get("URDFStageHeading"),seconds);
         solver!.MirrorFacing=mirrorFacing;
-        // Suppress tracked curls and their automatic point/wrist assist in manual or held mode.
+        // Suppress tracked curls and their automatic point/fist wrist assist in Hand mode or with finger tracking off.
         var solveFrame=Hands.OverrideFingers?frame with{LeftFingers=null,RightFingers=null}:frame;
         result=NeutralMapper.Apply(solver.Solve(solveFrame,seconds,InputTuning.Filter),mirrorFacing,Neutrals.Values,InputTuning.Filter,seconds);
         Hands.Apply(input,!TuningSpeeds,mirrorFacing,seconds,result.Targets,

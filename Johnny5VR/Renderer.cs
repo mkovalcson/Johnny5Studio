@@ -1,4 +1,4 @@
-using System.Drawing.Imaging;
+﻿using System.Drawing.Imaging;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using SharpDX;
@@ -7,8 +7,6 @@ using SharpDX.Direct3D;
 using SharpDX.Direct3D11;
 using SharpDX.DXGI;
 using Valve.VR;
-using Johnny5.VrBridge;
-using Vector3=System.Numerics.Vector3;
 using Buffer=SharpDX.Direct3D11.Buffer;
 using Device=SharpDX.Direct3D11.Device;
 
@@ -35,7 +33,9 @@ internal sealed partial class Renderer:IDisposable
     private readonly int samples;
     internal string AdapterName {get;}
     [StructLayout(LayoutKind.Sequential)]
-    private struct Frame {public Matrix4x4 ViewProjection;public System.Numerics.Vector4 Eye,Apertures,Flags,Ambient,Key,Light,Mouth;}
+    private struct Frame {public Matrix4x4 ViewProjection;public System.Numerics.Vector4 Eye,Apertures,Flags,Ambient,Key,Light,Mouth,Beam;}
+    internal Johnny5.VrBridge.VrPoseState? BufferedPose;
+    internal float BufferedFloor,BufferedHeight;
     internal System.Numerics.Vector4 Apertures;
     internal Renderer(IntPtr window,int width,int height,int adapterIndex=0)
     {
@@ -70,7 +70,8 @@ internal sealed partial class Renderer:IDisposable
     }
     internal void Upload(SceneData scene)
     {
-        ClearLive();DefaultSurfaces();
+        foreach(var surface in mediaSurfaces.Values)surface.Count=0;BeamState=new(1,0,false,null,0,0);
+        ClearTimelineProps();ClearLive();DefaultSurfaces();
         // Build replacements first, retaining the last usable scene on allocation failure.
         var newSolid=Buffer.Create(device,BindFlags.VertexBuffer,scene.Opaque);
         Buffer? newGlass=null;
@@ -101,39 +102,33 @@ internal sealed partial class Renderer:IDisposable
         context.ClearDepthStencilView(target.DepthView,DepthStencilClearFlags.Depth,1,0);
         context.InputAssembler.InputLayout=layout;context.InputAssembler.PrimitiveTopology=PrimitiveTopology.TriangleList;
         context.VertexShader.Set(vertexShader);context.PixelShader.Set(pixelShader);
-        var frame=new Frame{ViewProjection=viewProjection,Eye=new(eye,1),Apertures=Apertures,Mouth=new(mouthLevel,eyeIntensity,ventIntensity,0)};context.UpdateSubresource(ref frame,constants);
+        var frame=new Frame{ViewProjection=viewProjection,Eye=new(eye,1),Apertures=Apertures,Mouth=new(mouthLevel,eyeIntensity,ventIntensity,0),Beam=new(BeamState.Visible,BeamState.Glow,Live?0:1,0)};context.UpdateSubresource(ref frame,constants);
         context.VertexShader.SetShaderResource(0,boneView);
         context.PixelShader.SetShaderResource(1,surfaceView);context.PixelShader.SetShaderResource(2,textureView);context.PixelShader.SetSampler(0,textureSampler);
         context.PixelShader.SetShaderResource(3,rgbView);
         context.VertexShader.SetConstantBuffer(0,constants);context.PixelShader.SetConstantBuffer(0,constants);
         context.OutputMerger.SetDepthStencilState(solidDepth);context.OutputMerger.SetBlendState(null);
+        if(!Live)DrawMedia(viewProjection,"environment");
         if(Live)DrawLive(ref frame);
         else
         {
             if(vertices!=null){context.InputAssembler.SetVertexBuffers(0,new VertexBufferBinding(vertices,Vertex.Stride,0));context.Draw(solidCount,0);}
             DrawTreads();
+            DrawTimelineProps(ref frame,false);
             if(glassVertices!=null)
             {
                 context.OutputMerger.SetDepthStencilState(glassDepth);context.OutputMerger.SetBlendState(blend);
                 context.InputAssembler.SetVertexBuffers(0,new VertexBufferBinding(glassVertices,Vertex.Stride,0));context.Draw(glassCount,0);
             }
         }
+        if(!Live){DrawTimelineProps(ref frame,true);DrawTimelineInk(ref frame);}
         DrawArcade(ref frame);
         if(!Live)DrawEffects(ref frame);
+        if(!Live){DrawMedia(viewProjection,"lcd");DrawTv(viewProjection,eye);}
         DrawGloves(ref frame);
         DrawPointer(ref frame,eye);
         context.OutputMerger.SetTargets((DepthStencilView?)null,(RenderTargetView?)null);
         if(samples>1)context.ResolveSubresource(target.Color,0,target.Resolved,0,Format.R8G8B8A8_UNorm);
-    }
-    internal VrCaptureCamera? CaptureCamera {get;set;}
-    private (Matrix4x4 ViewProjection,Vector3 Eye)? ShotProjection(Target mirror)
-    {
-        if(!CleanOutputActive||CaptureCamera is not {} shot)return null;
-        float aspect=(float)mirror.Width/mirror.Height;
-        float halfWidth=MathF.Tan(ServoAnimator.ShotView.HorizontalFov*.5f);
-        float vertical=2*MathF.Atan(Math.Max(halfWidth/aspect,halfWidth/(16f/9)));
-        return (Matrix4x4.CreateLookAt(shot.Eye,shot.Target,Vector3.UnitY)*
-            Matrix4x4.CreatePerspectiveFieldOfView(vertical,aspect,.03f,150),shot.Eye);
     }
     internal bool Render(VrSession? vr,Matrix4x4 desktopView,System.Numerics.Vector3 desktopEye)
     {
@@ -144,9 +139,9 @@ internal sealed partial class Renderer:IDisposable
         {
             if(left==null||left.Width!=vr.Width||left.Height!=vr.Height)
             {left?.Dispose();right?.Dispose();left=new(device,vr.Width,vr.Height,samples);right=new(device,vr.Width,vr.Height,samples);}
-            vr.RobotPose.State=Live?PoseState:null;
+            vr.RobotPose.State=BufferedPose??(Live?PoseState:null);
             vr.RobotPose.HitRobot=Live?posePicker.Hit:null;
-            vr.RobotPose.FloorY=poseFloor;vr.RobotPose.RobotHeight=poseHeight;
+            vr.RobotPose.FloorY=BufferedPose!=null?BufferedFloor:poseFloor;vr.RobotPose.RobotHeight=BufferedPose!=null?BufferedHeight:poseHeight;
             var poseStart=BridgeTiming.Start();
             tracked=vr.UpdatePose(out var head);
             BridgeTiming.Stop(BridgeTiming.Section.UpdatePose,poseStart);
@@ -163,11 +158,10 @@ internal sealed partial class Renderer:IDisposable
                 vr.Submit(EVREye.Eye_Left,left.Resolved.NativePointer);vr.Submit(EVREye.Eye_Right,right!.Resolved.NativePointer);
                 BridgeTiming.Stop(BridgeTiming.Section.Submit,submitStart);
                 var mirrorStart=BridgeTiming.Start();
-                var shot=ShotProjection(mirror);
-                var preview=shot??vr.MirrorCamera(head,mirror.Width,mirror.Height);
+                var preview=vr.MirrorCamera(head,mirror.Width,mirror.Height);
                 Draw(mirror,preview.ViewProjection,preview.Eye);
                 if(CleanOutputActive&&IncludeCleanOverlays)
-                    TryDrawCapturedOverlays(mirror,shot?.ViewProjection??vr.OverlayViewProjection(head,mirror.Width,mirror.Height),shot?.Eye??head.Translation);
+                    TryDrawCapturedOverlays(mirror,vr.OverlayViewProjection(head,mirror.Width,mirror.Height),head.Translation);
                 else ClearCapturedOverlays();
                 PresentMirror(true);
                 vr.EndFrame();
@@ -180,8 +174,7 @@ internal sealed partial class Renderer:IDisposable
         {
             rays=[];gloveCount=0;ClearCapturedOverlays();
             var projection=Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI/3,(float)mirror.Width/mirror.Height,.03f,150);
-            if(ShotProjection(mirror) is {} shot)Draw(mirror,shot.ViewProjection,shot.Eye);
-            else Draw(mirror,desktopView*projection,desktopEye);
+            Draw(mirror,desktopView*projection,desktopEye);
         }
         if(tracked)
         {
@@ -217,7 +210,7 @@ internal sealed partial class Renderer:IDisposable
     }
     public void Dispose()
     {
-        DisableCleanOutput();DisposeCapturedOverlays();cleanVertex?.Dispose();cleanPixel?.Dispose();cleanSampler?.Dispose();
+        DisposeMedia();ClearTimelineProps();DisableCleanOutput();DisposeCapturedOverlays();DisposeTv();cleanVertex?.Dispose();cleanPixel?.Dispose();cleanSampler?.Dispose();
         context.ClearState();context.Flush();left?.Dispose();right?.Dispose();desktop?.Dispose();back?.Dispose();vertices?.Dispose();glassVertices?.Dispose();
         arcadeTargets?.Dispose();arcadeVertices?.Dispose();gloveVertices?.Dispose();effectVertices?.Dispose();rgbView?.Dispose();rgbColors?.Dispose();ClearTreads();ClearLive();pointerDepth?.Dispose();surfaceView?.Dispose();surfaces?.Dispose();textureView?.Dispose();textureArray?.Dispose();textureSampler?.Dispose();boneView?.Dispose();bones?.Dispose();blend.Dispose();solidDepth.Dispose();glassDepth.Dispose();raster.Dispose();constants.Dispose();layout.Dispose();pixelShader.Dispose();vertexShader.Dispose();swap.Dispose();context.Dispose();device.Dispose();
     }
@@ -243,4 +236,5 @@ internal sealed partial class Renderer:IDisposable
         public void Dispose(){DepthView.Dispose();ColorView.Dispose();Depth.Dispose();if(!ReferenceEquals(Resolved,Color))Resolved.Dispose();Color.Dispose();}
     }
 }
+
 

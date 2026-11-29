@@ -1,9 +1,16 @@
-using System.Windows;
+﻿using System.Windows;
 
 namespace ServoAnimator;
 
 public partial class MainWindow
 {
+    private enum TimelineRippleScope { None, Group, Sequence }
+    private TimelineRippleScope RippleScope => RippleTimeline.SelectedIndex switch
+    {
+        1 => TimelineRippleScope.Group,
+        2 => TimelineRippleScope.Sequence,
+        _ => TimelineRippleScope.None
+    };
     private string _editingCommandGroup;
     private HashSet<ServoCommand> _previewDragCommands = new();
 
@@ -49,20 +56,19 @@ public partial class MainWindow
     private HashSet<ServoCommand> TimelineDragTargets(double? anchor)
     {
         var targets = SelectedGroupCommands().ToHashSet();
-        if (RippleTimeline.IsChecked != true || !anchor.HasValue) return targets;
+        var scope = RippleScope;
+        if (scope == TimelineRippleScope.None || targets.Count == 0) return targets;
 
-        double time = anchor.Value;
-        // An interior list can ripple within its group. The final list
-        // shifts the rest of the sequence, including hidden commands.
-        bool withinGroup = _editingCommandGroup != null &&
-            targets.Any(c => c.GroupId == _editingCommandGroup && ServoCommand.TimeKey(c.OffsetSeconds) == time) &&
-            _doc.Commands.Any(c => c.GroupId == _editingCommandGroup && ServoCommand.TimeKey(c.OffsetSeconds) > time);
+        // A whole-group drag starts at the first selected command; a point drag
+        // starts at the grabbed point. Group boundaries never change the scope.
+        double time = ServoCommand.TimeKey(anchor ?? targets.Min(c => c.OffsetSeconds));
+        var groups = targets.Select(c => c.GroupId).Where(id => !string.IsNullOrEmpty(id)).ToHashSet();
         targets.UnionWith(_doc.Commands.Where(c => ServoCommand.TimeKey(c.OffsetSeconds) > time &&
-            (!withinGroup || c.GroupId == _editingCommandGroup)));
+            (scope == TimelineRippleScope.Sequence || groups.Contains(c.GroupId))));
         return targets;
     }
 
-    private IEnumerable<(double Time, int Lane)> BuildDragPreview(double anchor)
+    private IEnumerable<(double Time, int Lane)> BuildDragPreview(double? anchor)
     {
         _previewDragCommands = TimelineDragTargets(anchor);
         return _previewDragCommands.Select(c => (ServoCommand.TimeKey(c.OffsetSeconds), TimelineLanes.For(c.Servo)));

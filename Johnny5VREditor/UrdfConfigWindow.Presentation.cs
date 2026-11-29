@@ -22,16 +22,28 @@ internal static class UrdfBackgroundControls
         var stageButton = new Button { Content = sceneSetup ? "Choose background URDF…" : "Configure 3D stage…", Margin = new Thickness(4) }; row.Children.Add(stageButton);
         var stagePath = new TextBlock { Text = ConfigPathService.Reference(root, settings.Stage?.ModelFile), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4), ToolTip = "Path relative to Config" };
         PresentationPanel.Children.Add(stagePath);
+        var status = new TextBlock { Text = "Changes preview immediately. Apply keeps the setup; Save Scene stores a reusable scene.", TextWrapping = TextWrapping.Wrap };
         stageButton.Click += (_, _) =>
         {
             if (sceneSetup)
             {
-                var picker = new Microsoft.Win32.OpenFileDialog { Filter = "Background URDF|*.urdf", Title = "Choose scenery (not the robot model)",
-                    InitialDirectory = Directory.Exists(ModelStorage.Folder(root, true)) ? ModelStorage.Folder(root, true) : root };
-                if (picker.ShowDialog(owner) == true)
+                var previous = settings.Stage;
+                try
                 {
-                    settings.Stage ??= new(); settings.Stage.ModelFile = ConfigPathService.Reference(root, picker.FileName); stagePath.Text = settings.Stage.ModelFile;
+                    string selected = UrdfBackdropBrowser.Choose(owner, root);
+                    if (selected == null) return;
+                    var stage = previous?.Clone() ?? new UrdfStageSettings();
+                    stage.ModelFile = ConfigPathService.Reference(root, selected);
+                    stage.Validate(root);
+                    settings.Stage = stage;
                     _restored?.Invoke();
+                    stagePath.Text = stage.ModelFile;
+                    status.Text = "Backdrop preview updated. Apply or save the scene to keep it.";
+                }
+                catch (Exception ex)
+                {
+                    settings.Stage = previous;
+                    status.Text = $"Could not load the backdrop. {ex.Message}";
                 }
                 return;
             }
@@ -54,7 +66,7 @@ internal static class UrdfBackgroundControls
         var motionFields = new WrapPanel(); motion.Children.Add(motionFields);
         var clean = new CheckBox { Content = "Clean Undocked URDF View", Foreground = Brushes.WhiteSmoke, IsChecked = settings.CleanUndockedView, Margin = new Thickness(4) }; PresentationPanel.Children.Add(clean);
         clean.Visibility = sceneSetup ? Visibility.Collapsed : Visibility.Visible;
-        var status = new TextBlock { Text = "Changes preview immediately. Apply keeps the setup; Save Scene stores a reusable scene.", TextWrapping = TextWrapping.Wrap }; PresentationPanel.Children.Add(status);
+        PresentationPanel.Children.Add(status);
         var preview = new Border { Height = 45, Margin = new Thickness(4) }; PresentationPanel.Children.Add(preview);
         void Apply()
         {

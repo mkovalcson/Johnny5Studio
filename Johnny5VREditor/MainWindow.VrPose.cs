@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Media.Media3D;
 using Johnny5.VrBridge;
@@ -72,6 +72,7 @@ public partial class MainWindow
     }
     private void ApplyVrPoseRequest(VrPoseRequest request)
     {
+        if(_vrBufferedLease!=null)throw new InvalidOperationException("Player recording is active. Stop and transfer the take before editing.");
         if(!Guid.TryParse(request.Id,out _)||!Enum.IsDefined(request.Action)||!float.IsFinite(request.Value))throw new InvalidOperationException("Invalid VR pose request.");
         if(request.Action is VrPoseAction.ReadTravelExtents or VrPoseAction.SaveTravelExtent)
         {

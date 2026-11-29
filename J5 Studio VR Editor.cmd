@@ -1,3 +1,2 @@
 @echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\Start-Studio.ps1" -Application VREditor
-if errorlevel 1 pause
+start "J5 Studio VR Editor" "%~dp0Johnny5VR\bin\Release\net10.0-windows\win-x64\Johnny5VR.exe" --open-editor

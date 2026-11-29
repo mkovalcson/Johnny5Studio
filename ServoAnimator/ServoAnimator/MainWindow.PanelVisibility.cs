@@ -7,10 +7,22 @@ namespace ServoAnimator;
 
 public partial class MainWindow
 {
-    private bool _hardwarePanelCollapsed, _movieTimelineCollapsed;
+    private bool _hardwarePanelCollapsed, _movieTimelineCollapsed, _splineLegendVisible;
 
     private void HardwarePanelToggle_Click(object sender, RoutedEventArgs e) => SetHardwarePanelCollapsed(!_hardwarePanelCollapsed);
     private void MoviePanelToggle_Click(object sender, RoutedEventArgs e) => SetMovieTimelineCollapsed(!_movieTimelineCollapsed);
+
+    private void SplineLegendToggle_Click(object sender, RoutedEventArgs e) =>
+        SetSplineLegendVisible(!_splineLegendVisible);
+
+    private void SetSplineLegendVisible(bool visible)
+    {
+        _splineLegendVisible = visible;
+        SplineLegendContent.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        string label = visible ? "Hide Legend" : "Show Legend";
+        SplineLegendToggle.Content = label;
+        SetPanelToggleLabel(SplineLegendToggle, label);
+    }
 
     private void SetHardwarePanelCollapsed(bool collapsed)
     {

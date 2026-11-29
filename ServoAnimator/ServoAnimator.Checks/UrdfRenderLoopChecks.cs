@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Windows;
 using ServoAnimator;
 
@@ -7,6 +7,7 @@ internal static partial class Program
     private static void UrdfRenderLoopChecks()
     {
         VisualCycleOrderChecks();
+        RenderOnDemandChecks();
         foreach (int displayHz in new[] { 15, 24, 30, 60, 75, 120, 144, 240 })
         {
             var loop = new UrdfRenderLoop(false);
@@ -52,6 +53,36 @@ internal static partial class Program
         }
 
         Reset();
+        bool CanIdle(int elapsedMs, bool dragging, bool drew) =>
+            RobotHeadView.CanIdleAfterDx11Interaction(TimeSpan.FromMilliseconds(elapsedMs), dragging, drew);
+        Check(!CanIdle(1200, true, true), "DX11 stays awake while the mouse is held");
+        Check(!CanIdle(199, false, true), "A quick release still gets the full settling period");
+        Check(!CanIdle(200, false, false) && CanIdle(200, false, true),
+            "DX11 waits for a successful frame after the settling period");
+        Check(CanIdle(1000, false, false), "A surface that cannot draw eventually returns to idle");
+        Check(!RobotHeadView.CanIdleAfterDx11Interaction(TimeSpan.FromMilliseconds(300), false, true, 1),
+            "A seek cannot idle after just one completed Direct3D draw");
+        Check(!RobotHeadView.CanIdleAfterDx11Interaction(TimeSpan.FromMilliseconds(300), false, true, 5) &&
+            RobotHeadView.CanIdleAfterDx11Interaction(TimeSpan.FromMilliseconds(300), false, true, 6),
+            "Changed previews finish the D3DImage presentation frames before idling");
+
+        var continuous = new UrdfRenderLoop(false);
+        int draws = 0;
+        continuous.AddRender(_ => draws++);
+        continuous.Advance(TimeSpan.Zero);
+        Check(!continuous.IsActive, "An unchanged preview idles by default");
+        continuous.SetContinuousRendering(head, true);
+        continuous.Advance(TimeSpan.FromMilliseconds(20));
+        continuous.Advance(TimeSpan.FromMilliseconds(40));
+        Check(continuous.IsActive && draws == 3, "The continuous setting keeps rendering without new input");
+        continuous.SetContinuousRendering(head, false);
+        Check(!continuous.IsActive, "Turning off continuous rendering restores idle");
+        var rendering = new UrdfRenderingSettings { KeepRenderingWhileIdle = true };
+        Check(rendering.Clone().KeepRenderingWhileIdle &&
+            System.Text.Json.JsonSerializer.Deserialize<UrdfRenderingSettings>(
+                System.Text.Json.JsonSerializer.Serialize(rendering)).KeepRenderingWhileIdle,
+            "The idle rendering setting survives cloning and serialization");
+
         var frames = new UrdfRenderLoop(false);
         var queued = new ControllerPreviewUpdates();
         frames.AddMotion(head.RenderCalibratedMotion); frames.AddTargets(_ => queued.Flush());
@@ -139,6 +170,42 @@ internal static partial class Program
         loop.RemoveAnimation(animation); loop.RemoveTargets(targets); loop.RemoveMotion(motion);
         loop.RemoveBackground(background); loop.RemoveSynchronize(synchronize); loop.RemoveRender(render);
         Check(loop.ParticipantCount == 0, "All frame phases release their participants");
+    }
+
+    private static void RenderOnDemandChecks()
+    {
+        var loop = new UrdfRenderLoop(false);
+        int frames = 0, idle = 0;
+        Action<TimeSpan> preview = _ => { }, playback = _ => { }, meeting = _ => { };
+        loop.Idle += () => idle++;
+        loop.AddPreview(preview);
+        loop.AddRender(_ => frames++);
+        Check(loop.IsActive, "Loading a viewport schedules its first frame");
+        loop.Advance(TimeSpan.Zero);
+        Check(frames == 1 && !loop.IsActive && idle == 1, "A static viewport draws once and sleeps");
+
+        loop.RequestFrame();
+        loop.RequestFrame();
+        loop.Advance(TimeSpan.FromMilliseconds(1));
+        Check(frames == 2 && !loop.IsActive, "Changes coalesce and wake a stationary viewport without a stale cadence delay");
+
+        int movingFrames = 0;
+        Action<TimeSpan> motion = _ => { if (++movingFrames < 3) loop.RequestFrame(); };
+        loop.AddMotion(motion);
+        for (int i = 1; i <= 3; i++) loop.Advance(TimeSpan.FromMilliseconds(20 * i));
+        Check(movingFrames == 3 && !loop.IsActive, "Motion can schedule another frame and release the loop when it settles");
+        loop.RemoveMotion(motion);
+
+        loop.AddAnimation(playback);
+        loop.AddTargets(meeting);
+        loop.Advance(TimeSpan.FromSeconds(1));
+        Check(loop.IsActive, "Playback and Meeting keep rendering even while the scene is still");
+        loop.RemoveAnimation(playback);
+        loop.Advance(TimeSpan.FromSeconds(2));
+        Check(loop.IsActive, "Stopping playback does not stop an active Meeting");
+        loop.RemoveTargets(meeting);
+        loop.Advance(TimeSpan.FromSeconds(3));
+        Check(!loop.IsActive, "Ending the last continuous activity draws a final frame and sleeps");
     }
 
     private static void BackgroundFrameCycleChecks()

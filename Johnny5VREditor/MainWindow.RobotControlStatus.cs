@@ -41,6 +41,10 @@ public partial class MainWindow
             : "No movement blocker detected.";
         return (source, urdf, hardware, reason);
     }
+    private string LoadedRobotName() => ApiUrdfView?.LoadedModelFile is { Length: > 0 } path
+        ? ModelLocations.RobotName(ConfigRoot, path)
+        : "No model loaded";
+
     private void RefreshRobotControlSummary()
     {
         if (MovieStatusText == null || Environment.TickCount64 < _robotStatusRefresh) return;
@@ -51,9 +55,11 @@ public partial class MainWindow
         WeatheringStatusText.ToolTip=weathering;
         WeatheringStatusText.Visibility=string.IsNullOrEmpty(preparation)?Visibility.Collapsed:Visibility.Visible;
         var state = RobotControlState();
-        string summary = $"{state.Source} · URDF {(state.Urdf ? "ON" : "OFF")} · HW {(state.Hardware ? "ON" : "OFF")} · ⓘ";
+        string model = LoadedRobotName();
+        string summary = $"{state.Source} · URDF {(state.Urdf ? "ON" : "OFF")} · HW {(state.Hardware ? "ON" : "OFF")} · {model} · ⓘ";
         bool message = _robotStatusMessage.Length > 0 && (_robotStatusSticky || Environment.TickCount64 < _robotStatusExpires);
-        string text = message ? (_robotStatusSticky ? "⚠ " : "") + _robotStatusMessage + $" · HW {(state.Hardware ? "ON" : "OFF")}" : summary;
+        string loading = _loadingRobotModel ?? (ApiUrdfView?.StartupRobotPending==true ? (ApiUrdfView.StartupRobotModelFile is { Length:>0 } pending ? ModelLocations.RobotName(ConfigRoot,pending) : "") : null);
+        string text = loading != null ? (loading.Length==0?"Loading robot model…":"Loading robot model: "+loading+"…") : message ? (_robotStatusSticky ? "⚠ " : "") + _robotStatusMessage + $" · HW {(state.Hardware ? "ON" : "OFF")} · {model}" : summary;
         if (MovieStatusText.Text != text) MovieStatusText.Text = text;
         MovieStatusText.Foreground = _robotStatusSticky && message || _safeguardHolding ? Brushes.Orange : state.Hardware ? Brushes.LightGreen : Brushes.White;
         MovieStatusText.ToolTip = summary + "\n" + state.Reason + "\nClick for details and settings.";
@@ -77,6 +83,7 @@ public partial class MainWindow
         Info("Source: " + state.Source);
         Info("URDF output: " + (state.Urdf ? "enabled" : "disabled"));
         Info("Physical output: " + (state.Hardware ? "enabled" : "disabled") + " · hardware " + (_hw.Connected ? "connected" : "not connected"));
+        Info("Robot model: " + LoadedRobotName());
         Info(state.Reason);
         foreach (var kind in Enum.GetValues<ControllerKind>())
             Info($"{kind}: {(_controllerConnections[kind].Connected ? "connected" : "not connected")} · {(_controllerConnections[kind].Enabled ? "enabled" : "disabled")}");

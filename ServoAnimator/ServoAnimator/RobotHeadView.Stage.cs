@@ -15,6 +15,7 @@ public sealed partial class RobotHeadView
     private UrdfStageSettings _stage;
     private string _preparedPropKey, _stagePropKey;
     private Model3DGroup _preparedProps, _stageProps;
+    private string _stagePropRoot;
     private static string PropKey(string root,UrdfStageSettings stage)
         =>root+"|"+System.Text.Json.JsonSerializer.Serialize(stage.Props??new());
     private void PrepareStageProps(UrdfStageSettings stage,string root)
@@ -92,7 +93,7 @@ public sealed partial class RobotHeadView
         if (propKey != _stagePropKey)
         {
             if (_stageProps != null) _stageModel.Children.Remove(_stageProps);
-            _stageProps=_preparedProps;_stagePropKey=propKey;
+            _stageProps=_preparedProps;_stagePropKey=propKey;_stagePropRoot=root;
             _preparedProps=null;_preparedPropKey=null;
         }
         if (_stageProps != null)

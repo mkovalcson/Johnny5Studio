@@ -1,4 +1,4 @@
-# Command Groups and Timing
+﻿# Command Groups and Timing
 
 ## Persistent command groups
 
@@ -31,14 +31,18 @@ Open **Edit > Named groups / timelines** to name groups, review command spans an
 
 ## Ripple and group editing
 
-Turn on **Ripple** beside the Sequence play controls. Drag a command
-triangle to shift it and the commands to its right by the same amount.
-Sequence audio and video clips that start later move with their commands.
+Choose a mode from the picklist beside the Sequence play controls:
+
+- **No Ripple** moves only the selected commands.
+- **Group Ripple** also moves later commands in the selected commands' groups. Ungrouped commands have no group to ripple.
+- **Sequence Ripple** also moves all later commands across the sequence, including hidden groups. Later sequence audio and video clips move with their commands.
 
 Right-click a group and choose **Edit commands within group**. Drag a
 triangle or a tick on the group's own timeline to move that command list.
-Double-click it to edit the commands in the list. The commands keep their
-group membership. In this mode **Ripple** shifts later lists in the group.
-Dragging the group's final list with **Ripple** on shifts later commands
-across the whole sequence. Click **Done editing** on the transport bar to
-return to moving the group as a unit.
+Double-click it to edit the commands in the list. Commands retain their
+group membership. The selected ripple mode applies to both interior and
+final points: Group Ripple stays within the group; Sequence Ripple crosses
+group boundaries. Click **Done editing** to return to moving the group as a
+unit. When dragging a whole group or mixed selection, ripple starts at the
+first selected command. The drag preview shows the commands that will move,
+and the move is one undoable action.

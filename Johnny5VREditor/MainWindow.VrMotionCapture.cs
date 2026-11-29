@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Xml.Linq;
 using Johnny5.VrBridge;
 namespace ServoAnimator;
@@ -10,6 +10,7 @@ public partial class MainWindow
     private readonly Dictionary<string,double> _vrMotionVelocity=[];
     private void ApplyVrMotionBatch(VrMotionBatch batch)
     {
+        if(_vrBufferedLease!=null)throw new InvalidOperationException("Player recording is active. Stop and transfer the take before editing.");
         long motionStart=Stopwatch.GetTimestamp();
         if(batch.Id==_lastVrMotionId)return;
         if(!Guid.TryParse(batch.Id,out _)||!float.IsFinite(batch.Seconds)||!float.IsFinite(batch.MaximumDegreesPerSecond)||batch.MaximumDegreesPerSecond<=0||batch.MaximumDegreesPerSecond>360||batch.Targets.Count>128||batch.Targets.Values.Any(v=>!float.IsFinite(v))||batch.Speeds.Count>64||batch.Speeds.Any(s=>!FollowSpeedCatalog.Controls.Any(c=>c.Key==s.Key)||!float.IsFinite(s.Value)||s.Value<.1f||s.Value>5))

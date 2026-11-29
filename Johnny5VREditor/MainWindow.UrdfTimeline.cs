@@ -1,4 +1,4 @@
-namespace ServoAnimator;
+﻿namespace ServoAnimator;
 
 public partial class MainWindow
 {
@@ -15,7 +15,7 @@ public partial class MainWindow
         ApplyBeamTimeline();
         ApplyLcdTimeline();
         ApplyLaserTimeline();
-        var active = _rows.Where(r => ServoCommand.IsUrdfOnly(r.Servo) && !BodyControlCatalog.IsBody(r.Servo) && !UrdfStageSettings.IsMotion(r.Servo) && !UrdfCameraCommands.IsStageCamera(r.Servo) && r.Servo != ServoNames.CameraShot && r.Servo != ServoNames.LoadBackdrop && r.Servo != ServoNames.FallApart && r.Servo is not (ServoNames.TvFront or ServoNames.TvShow or ServoNames.TvReturn or ServoNames.UrdfBeam or ServoNames.LcdShow or ServoNames.HideLaser or ServoNames.ToolboxSwap or ServoNames.FireLaser) && r.Servo != ServoNames.TrackForward && r.Offset.HasValue && r.Offset.Value >= _activeBackdropTime).ToArray();
+        var active = _rows.Where(r => ServoCommand.IsUrdfOnly(r.Servo) && !BodyControlCatalog.IsBody(r.Servo) && !UrdfStageSettings.IsMotion(r.Servo) && !UrdfCameraCommands.IsStageCamera(r.Servo) && r.Servo != ServoNames.LoadBackdrop && r.Servo != ServoNames.URDFBackground && r.Servo != ServoNames.URDFProp && r.Servo != ServoNames.FallApart && r.Servo is not (ServoNames.TvFront or ServoNames.TvShow or ServoNames.TvReturn or ServoNames.UrdfBeam or ServoNames.LcdShow or ServoNames.HideLaser or ServoNames.ToolboxSwap or ServoNames.FireLaser) && r.Servo != ServoNames.TrackForward && r.Offset.HasValue && r.Offset.Value >= _activeBackdropTime).ToArray();
         ForEachHeadView(view =>
         {
             var frame = view.CaptureCurrentFraming();
@@ -46,7 +46,7 @@ public partial class MainWindow
         ForEachHeadView(view =>
         {
             bool staged = view.CaptureStage() != null;
-            var path = TrackPathFor(view, staged ? view.CaptureBackground().Stage : new UrdfStageSettings(), Math.Max(0, _activeBackdropTime));
+            var path = TrackPathFor(view, staged ? view.CaptureBackground().Stage : new UrdfStageSettings(), Math.Max(0, _activeStageTime));
             var caster = path.CasterAt(_cursorTime);
             if(!VrRecordingOwns(ServoNames.URDFStageX))view.SetTimelineTreads(staged ? path.ForwardDistanceAt(_cursorTime) : 0, caster.Angle, caster.Target,caster.Left,caster.Right);
         });

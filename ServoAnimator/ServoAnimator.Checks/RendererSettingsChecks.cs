@@ -18,9 +18,17 @@ internal static partial class Program
         {
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             int previews = 0;
+            string model = Path.Combine(folder, "test.urdf");
+            File.WriteAllText(model, "<robot name='test'><link name='body_laser_test'/></robot>");
+            string profile = Path.Combine(folder, "URDFconfig.json");
+            config.Save(profile, folder);
+            Check(ConfigurationStore.LoadUrdf(folder, model).Rendering.SelectedRenderer == UrdfRenderer.Wpf,
+                "Existing embedded renderer values load as the fallback");
+            var renderDialog = new UrdfRenderSettingsWindow(folder, model, config.Rendering, () => previews++,
+                defaults => defaults.Save(folder, model));
             var dialog = new UrdfConfigWindow(config, ServoConfiguration.CreateDefault(), (_, _) => { }, (_, _, _) => { }, null,
-                folder, restored: () => previews++);
-            var selector = (ComboBox)typeof(UrdfConfigWindow).GetField("_renderSelection", flags).GetValue(dialog);
+                folder, restored: () => previews++, modelFile: model);
+            var selector = (ComboBox)typeof(UrdfRenderSettingsWindow).GetField("_renderSelection", flags).GetValue(renderDialog);
             var weathering = (ComboBox)typeof(UrdfConfigWindow).GetField("_weatheringSelection", flags).GetValue(dialog);
             var finish = (ComboBox)typeof(UrdfConfigWindow).GetField("_finishSelection", flags).GetValue(dialog);
             var accessory = (ComboBox)typeof(UrdfConfigWindow).GetField("_accessorySelection", flags).GetValue(dialog);
@@ -31,7 +39,7 @@ internal static partial class Program
                 "Weathering offers four numbered levels and defaults to the original clean model");
             weathering.SelectedIndex = 2;
             Check(config.Rendering.WeatheringLevel == 2, "Weathering selection previews the shared level");
-            var controls = (StackPanel)dialog.FindName("RendererSettingsPanel");
+            var controls = (StackPanel)typeof(UrdfRenderSettingsWindow).GetField("RendererSettingsPanel", flags).GetValue(renderDialog);
             Slider Slider(string name) => controls.Children.OfType<Grid>().SelectMany(r => r.Children.OfType<Slider>()).Single(s => s.Name == name);
             Check(!Slider("RenderAntiAliasing").IsEnabled && config.Rendering.Direct3D11.AntiAliasing == 2,
                 "WPF reports automatic smoothing and older DX11 settings retain 4x AA");
@@ -40,12 +48,12 @@ internal static partial class Program
             Check(lensSlider.Minimum == 0 && lensSlider.Maximum == 2 && lensSlider.Value == 1,
                 "Lens slider starts centered at the existing appearance with Off at the left");
             lensSlider.Value = .4;
-            Check(config.Rendering.Wpf.Gamma == 1.4 && config.Rendering.Direct3D11.Gamma == 1, "WPF edits leave DX11 settings unchanged");
+            Check(renderDialog.Preview.Wpf.Gamma == 1.4 && renderDialog.Preview.Direct3D11.Gamma == 1, "WPF edits leave DX11 settings unchanged");
             selector.SelectedIndex = 1; Slider("RenderBrightness").Value = .65; Slider("RenderContrast").Value = .8;
             Check(lensSlider.Value == 1, "DX11 lens reflectivity starts independently at the existing appearance");
             lensSlider.Value = 1.8;
             Slider("RenderAntiAliasing").Value = 3;
-            Check(Slider("RenderAntiAliasing").IsEnabled && config.Rendering.Direct3D11.AntiAliasing == 3 && config.Rendering.Wpf.AntiAliasing == 2,
+            Check(Slider("RenderAntiAliasing").IsEnabled && renderDialog.Preview.Direct3D11.AntiAliasing == 3 && renderDialog.Preview.Wpf.AntiAliasing == 2,
                 "AA slider previews 8x for DX11 independently of WPF");
             selector.SelectedIndex = 0;
             Check(weathering.SelectedIndex == 2, "Switching renderers retains the shared weathering level");
@@ -53,22 +61,32 @@ internal static partial class Program
             Check(Slider("RenderGamma").Value == 1.4 && Slider("RenderBrightness").Value == 1, "Switching renderers restores the WPF profile for live A/B comparison");
             selector.SelectedIndex = 1;
             Check(Slider("RenderBrightness").Value == .65 && Slider("RenderContrast").Value == .8 && previews >= 5, "DX11 sliders retain their own values and preview changes");
-            var aaSelector = (ComboBox)typeof(UrdfConfigWindow).GetField("_antiAliasingSelection", flags).GetValue(dialog);
+            var aaSelector = (ComboBox)typeof(UrdfRenderSettingsWindow).GetField("_antiAliasingSelection", flags).GetValue(renderDialog);
             aaSelector.SelectedIndex = 1; Slider("RenderAntiAliasing").Value = 4;
             aaSelector.SelectedIndex = 0;
             Check(Slider("RenderAntiAliasing").Value == 3 && Slider("RenderAntiAliasing").Maximum == 3, "Switching AA types restores the MSAA sample count");
             aaSelector.SelectedIndex = 1;
             Check(Slider("RenderAntiAliasing").Value == 4 && Slider("RenderAntiAliasing").Maximum == 4, "Switching AA types restores FXAA Ultra independently");
             typeof(UrdfConfigWindow).GetMethod("SaveDefault_Click", flags).Invoke(dialog, new object[] { dialog, new RoutedEventArgs() });
-            var loaded = UrdfConfiguration.Load(Path.Combine(folder, "URDFconfig.json"));
+            Check(!File.Exists(UrdfRenderDefaults.PathFor(folder, model)), "Saving model settings does not save render settings");
+            Check(config.Rendering.Wpf.Gamma == 1, "The separate render preview does not change saved model settings");
+            var preview = config.WithRenderDefaults(renderDialog.Preview);
+            Check(preview.Motions.Count == config.Motions.Count && preview.Motions.Count > 0 && preview.Rendering.Wpf.Gamma == 1.4,
+                "Preview overlays only renderer values and keeps joint calibration");
+            var buttons = ((DockPanel)((DockPanel)renderDialog.Content).Children[0]).Children.OfType<StackPanel>().Single();
+            string modelBefore = File.ReadAllText(profile);
+            buttons.Children.OfType<Button>().Single(b => Equals(b.Content, "Save Default")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(File.ReadAllText(profile) == modelBefore && File.Exists(UrdfRenderDefaults.PathFor(folder, model)),
+                "Saving render settings only creates the render profile");
+            var loaded = ConfigurationStore.LoadUrdf(folder, model);
             Check(loaded.Rendering.WeatheringLevel == 2, "Save Default persists the weathering level");
             Check(loaded.Rendering.DefaultAccessory == UrdfAccessory.Laser,"Save Default persists the accessory selection");
             loaded.Rendering.RobotFinish=UrdfRobotFinish.GoldJohnny;
             Check(loaded.Rendering.Wpf.LensReflectivity == .4 && loaded.Rendering.Direct3D11.LensReflectivity == 1.8,
                 "Save and reload preserve both lens reflection settings");
             Check(loaded.Rendering.SelectedRenderer == UrdfRenderer.Direct3D11 && loaded.Rendering.Wpf.Gamma == 1.4 && loaded.Rendering.Direct3D11.Brightness == .65,
-                "Save URDF Configuration persists the selected renderer and both profiles");
-            Check(loaded.Rendering.Direct3D11.AntiAliasing == 3, "Save URDF Configuration persists anti-aliasing quality");
+                "Save Default in Render Settings persists the selected renderer and both profiles");
+            Check(loaded.Rendering.Direct3D11.AntiAliasing == 3, "Save Default in Render Settings persists anti-aliasing quality");
             Check(loaded.Rendering.Direct3D11.AntiAliasingMode == UrdfAntiAliasingMode.Fxaa && loaded.Rendering.Direct3D11.FxaaQuality == 4,
                 "Save persists the AA type and independent FXAA quality");
             var copy = UrdfConfiguration.CreateDefault(); copy.CopyFrom(loaded); loaded.Rendering.Wpf.Gamma = 2;
@@ -81,13 +99,13 @@ internal static partial class Program
             typeof(UrdfConfigWindow).GetMethod("Back_Click", flags).Invoke(dialog, new object[] { dialog, new RoutedEventArgs() });
             Check(config.Rendering.WeatheringLevel == 0 && weathering.SelectedIndex == 0, "Back restores the opening weathering level");
             Check(config.Rendering.RobotFinish==UrdfRobotFinish.Original && config.Rendering.DefaultAccessory==UrdfAccessory.None && accessory.SelectedIndex==0,"Back restores opening finish and no-accessory default");
-            Check(config.Rendering.Wpf.LensReflectivity == 1 && config.Rendering.Direct3D11.LensReflectivity == 1 && lensSlider.Value == 1,
-                "Back restores both opening lens reflection settings and the slider");
-            Check(config.Rendering.SelectedRenderer == UrdfRenderer.Wpf && config.Rendering.Wpf.Gamma == 1 && config.Rendering.Direct3D11.Brightness == 1 && selector.SelectedIndex == 0,
-                "Back restores the opening renderer, both profiles and slider values");
-            Check(config.Rendering.Direct3D11.AntiAliasing == 2, "Back restores the opening anti-aliasing setting");
-            Check(config.Rendering.Direct3D11.AntiAliasingMode == UrdfAntiAliasingMode.Msaa && config.Rendering.Direct3D11.FxaaQuality == 3,
-                "Back restores AA type and both quality settings");
+            Check(renderDialog.Preview.Wpf.LensReflectivity == .4 && renderDialog.Preview.Direct3D11.LensReflectivity == 1.8,
+                "Model Back preserves the render window's profiles");
+            typeof(UrdfConfigWindow).GetMethod("SaveDefault_Click", flags).Invoke(dialog, new object[] { dialog, new RoutedEventArgs() });
+            Check(ConfigurationStore.LoadUrdf(folder, model).Rendering.Wpf.Gamma == 1.4 &&
+                  UrdfConfiguration.Load(profile, model, folder).Rendering.Wpf.Gamma == 1.0,
+                "Model save preserves legacy renderer values and the separate profile still takes precedence");
+            renderDialog.Close();
             dialog.Close();
             File.WriteAllText(Path.Combine(folder, "URDFconfig.json"), "{}");
             loaded = UrdfConfiguration.Load(Path.Combine(folder, "URDFconfig.json"));
@@ -102,6 +120,6 @@ internal static partial class Program
             loaded.Rendering.Wpf.Gamma = double.NaN; loaded.Rendering.Direct3D11.Brightness = 100; loaded.Rendering.Normalize();
             Check(loaded.Rendering.Wpf.Gamma == 1 && loaded.Rendering.Direct3D11.Brightness == 3, "Invalid rendering values are normalized safely");
         }
-        finally { File.Delete(Path.Combine(folder, "URDFconfig.json")); Directory.Delete(folder); }
+        finally { foreach (string file in Directory.GetFiles(folder)) File.Delete(file); Directory.Delete(folder); }
     }
 }

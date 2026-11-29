@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 
 namespace ServoAnimator;
@@ -28,7 +28,7 @@ public static class BackgroundLibrary
         if (!string.IsNullOrWhiteSpace(item.RobotModelFile))
         {
             item.RobotModelFile = Path.GetFullPath(Path.IsPathRooted(item.RobotModelFile) ? item.RobotModelFile : Path.Combine(root, item.RobotModelFile));
-            if (!File.Exists(item.RobotModelFile)) throw new FileNotFoundException("Scene robot model is missing.", item.RobotModelFile);
+            // A legacy model reference is informational and does not block a background or scene preset.
         }
         item.FileName = Path.GetRelativePath(root, path);
         return item;
@@ -46,9 +46,14 @@ public static class BackgroundLibrary
     // A reusable background must not carry a robot pose or camera snapshot.
     public static BackdropCommand SceneryOnly(BackdropCommand source)
     {
-        var result = BackdropCommand.Read(source.ToJson()); result.Framing = null;
+        var result = BackdropCommand.Read(source.ToJson()); result.Framing = null; result.Apply=null; result.SceneFile="";
         if (result.Background.Stage != null)
         {
+            result.Background.Stage.Props = null;
+            result.Background.Stage.ViewPanX=result.Background.Stage.ViewPanY=result.Background.Stage.ViewPanZ=0;
+            result.Background.Stage.ViewZoomPercent=100;result.Background.Stage.ViewYawDegrees=0;
+            result.Background.Stage.EdgeMarginPercent=20;result.Background.Stage.MovementMode=UrdfStageMode.RobotCentric;
+            result.Background.Stage.PreserveRobotFraming=true;
             result.Background.Stage.RobotFraming = null;
             result.Background.Stage.RobotX = result.Background.Stage.RobotY = result.Background.Stage.HeadingDegrees = 0;
         }
@@ -57,8 +62,7 @@ public static class BackgroundLibrary
     public static void Save(string root, BackgroundLibraryItem item, bool scenes = false)
     {
         if (string.IsNullOrWhiteSpace(item.Name)) throw new InvalidDataException("Enter a background name.");
-        if (scenes && (string.IsNullOrWhiteSpace(item.RobotModelFile) || !File.Exists(item.RobotModelFile)))
-            throw new InvalidDataException("Choose an existing robot URDF model for the scene.");
+        item.RobotModelFile = ""; // Robot choice belongs to the sequence, including for old presets saved again.
         if (!scenes)
         {
             item.RobotModelFile = "";

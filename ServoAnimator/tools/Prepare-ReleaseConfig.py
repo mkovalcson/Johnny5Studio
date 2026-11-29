@@ -3,18 +3,30 @@ import argparse
 import json
 import shutil
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
+from portable_robot import ROBOT, release_model_settings, release_references
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--source', required=True)
 parser.add_argument('--output', required=True)
 parser.add_argument('--clean', action='store_true')
 parser.add_argument('--model-prefix', default='..')
+parser.add_argument('--lightweight-only', action='store_true')
 args = parser.parse_args()
 source, output = Path(args.source).resolve(), Path(args.output).resolve()
 if source == output or source in output.parents or output in source.parents:
     raise SystemExit('Source and output configuration folders must be separate.')
 if output.exists() and any(output.iterdir()):
     raise SystemExit('Use an empty output folder; existing files are never removed.')
+
+if args.lightweight_only:
+    robot = source / ROBOT
+    if not robot.is_file() or not robot.resolve().is_relative_to(source / 'Models' / 'Robots'):
+        raise SystemExit(f'Default robot is missing from Models/Robots: {ROBOT}')
+    if not robot.with_suffix('.URDFconfig.json').is_file():
+        raise SystemExit(f'Default robot profile is missing: {robot.with_suffix(".URDFconfig.json")}')
 
 required = {'servoconfig.json', 'servoconfig.default.json', 'urdfconfig.json',
             'speedcalibration.json', 'facetracking.json', 'focuscontrol.json',
@@ -79,6 +91,9 @@ for file in source.rglob('*'):
     relative = file.relative_to(source)
     if 'sylogist' in str(relative).lower() or file.name.lower() == 'editorrecovery.json':
         continue
+    if (args.lightweight_only and relative.parts[:2] == ('Models', 'Robots')
+            and relative.parts[2:3] != (ROBOT.parent.name,)):
+        continue
     if args.clean and not (len(relative.parts) == 1 and file.name.lower() in required
                            or relative.parts[0].lower() in ('tic', 'arduinoopensaintrgb', 'models')):
         continue
@@ -87,6 +102,8 @@ for file in source.rglob('*'):
     if file.suffix.lower() == '.json':
         original = json.loads(file.read_text(encoding='utf-8-sig'))
         data = portable(original)
+        if args.lightweight_only:
+            data = release_references(data)
         if file.name.lower() == 'urdfconfig.json':
             presentation = next((v for k, v in data.items() if k.lower() == 'presentation'), None)
             if args.clean or 'sylogist' in json.dumps(original).lower(): studio(presentation)
@@ -97,6 +114,8 @@ for file in source.rglob('*'):
                         'Framing': {default_model: {
                             'HorizontalPercent': 0, 'VerticalPercent': 0, 'SpinDegrees': 0,
                             'RotateDegrees': 0, 'Yaw': 0, 'Pitch': 0, 'Distance': 1.15}}}
+            if args.lightweight_only:
+                data = release_model_settings(data)
         if args.clean and file.name.lower() == 'meetingsettings.json':
             data['Microphone'] = None
             data['OverrideBackground'] = False

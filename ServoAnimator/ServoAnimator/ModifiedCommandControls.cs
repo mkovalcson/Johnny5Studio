@@ -3,6 +3,7 @@ namespace ServoAnimator
     internal sealed record ModifiedCommandControl(ServoNames Servo, RobotControls? Control)
     {
         public bool IsCommandRow => false;
+        public bool Inspected { get; set; }
         public bool CanDeleteFromSelection => true;
         public bool SplineEnabled => false;
         public bool CanSpline => false;

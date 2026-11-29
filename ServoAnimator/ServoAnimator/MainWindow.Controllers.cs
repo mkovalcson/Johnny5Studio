@@ -71,7 +71,7 @@ public partial class MainWindow
         LoadControllerProfiles();
         _controllerTimer.Tick += (_, _) => PollControllers();
         _controllerTimer.Start();
-        UrdfRenderLoop.Current.AddTargets(RenderControllerPreview);
+        UrdfRenderLoop.Current.AddPreview(RenderControllerPreview);
         PollControllers(true);
     }
     private void RenderControllerPreview(TimeSpan frameTime)
@@ -84,8 +84,13 @@ public partial class MainWindow
             _controllerPreview.Flush();
             AdvanceControllerBeam();
             AdvanceControllerFire();
+            if (!IsRunning && (_controllerBeamCommand != null || _controllerFireCommand != null))
+                UrdfRenderLoop.Current.RequestFrame();
             if (!IsRunning && _controllerLibraryRun == null && !_speedCalibrationBusy && now - _controllerTrackHeartbeat <= 150 && _controllerTrackSpeed != 0)
+            {
                 ForEachHeadView(v => v.DriveTrackForward(_controllerTrackSpeed, seconds));
+                UrdfRenderLoop.Current.RequestFrame();
+            }
         }
         catch (Exception ex) { DisableControllerInput(); ShowStatus("Controller preview stopped: " + ex.Message); }
     }
@@ -349,6 +354,12 @@ public partial class MainWindow
         {
             _controllerTrackSpeed = Math.Clamp(value, -500, 500);
             _controllerTrackHeartbeat = Environment.TickCount64;
+            if (_controllerTrackSpeed != 0)
+            {
+                var loop = UrdfRenderLoop.Current;
+                if (!loop.IsActive) _controllerTrackFrame = _controllerTrackHeartbeat;
+                loop.RequestFrame();
+            }
             return;
         }
         if (ServoCommand.IsUrdfOnly(servo))
@@ -428,7 +439,10 @@ public partial class MainWindow
     private void QueueControllerVisual(string target, Action<RobotHeadView> apply)
     {
         if (ControllerOutputAllowed(false))
+        {
             _controllerPreview.Enqueue(target, () => { if (ControllerOutputAllowed(false)) ForEachHeadView(apply); });
+            UrdfRenderLoop.Current.RequestFrame();
+        }
     }
 
     private void ControllerAction(string action)

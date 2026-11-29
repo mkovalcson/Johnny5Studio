@@ -19,6 +19,12 @@ internal static class SpecialEffectChecks
         check(rig.Palette.Zip(whole).All(p=>p.First==p.Second),"Reassembly restores exactly the live robot pose.");
         rig.SetEffects(fall,2);rig.Apply(new());var mid=rig.Palette.ToArray();rig.SetEffects(fall,3);rig.Apply(new());rig.SetEffects(fall,2);rig.Apply(new());
         check(rig.Palette.SequenceEqual(mid),"Backward seeking deterministically restores a disassembly frame.");
+        rig.SetEffects(fall,1+clip.Duration);rig.Apply(new());var rest=rig.Palette.ToArray();
+        rig.Apply(new(){["servo:EyesHorizontalRight"]=(80,0,"EyesHorizontalRight")});var looking=rig.Palette.ToArray();
+        check(looking.Zip(rest).Count(p=>p.First!=p.Second)>0,"The fallen head's eyes still follow their servo.");
+        rig.Apply(new(){["servo:B_LaserLower"]=(100,0,"B_LaserLower")});
+        var moved=rig.LinkIndices.Where(l=>clip.Has(l.Key)&&rig.Palette[l.Value]!=rest[l.Value]).Select(l=>l.Key).ToArray();
+        check(moved.Length==0,"Body parts on the floor stay where they landed when their servos move"+(moved.Length==0?".":": "+string.Join(", ",moved)));
         EffectCue[] fire=[new("ToolboxSwap",0,"{\"swap\":false}"),new("HideLaser",0,"{\"hide\":false}"),new("FireLaser",1,"{\"shots\":3,\"interval\":0.25}")];
         rig.SetEffects(fire,1.3);rig.Apply(new());
         check(rig.LaserVisible&&!rig.ToolboxVisible&&rig.Bolts.Count==2,"Firing shows the laser and two overlapping bolts at the expected burst time.");

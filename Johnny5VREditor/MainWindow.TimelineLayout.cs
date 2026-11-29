@@ -30,7 +30,9 @@ namespace ServoAnimator
         private void RefreshTimelineLegend()
         {
             _legend.Clear();
-            foreach (var servo in SplineServosEnabled().Where(s => Waveform.LaneFilter < 0 || TimelineLanes.For(s) == Waveform.LaneFilter))
+            foreach (var servo in SplineServosEnabled().Where(s => Waveform.LaneFilter < 0 || TimelineLanes.For(s) == Waveform.LaneFilter)
+                .Where(InspectIncludesCurve).OrderBy(TimelineLanes.For)
+                .ThenBy(s => ControlDefinitions.ControlsFor(s).Length > 1 ? 0 : 1).ThenBy(s => s.ToString()))
                 _legend.Add(new SplineLegendItem { Servo = servo, Name = servo.ToString(), Brush = BrushFor(servo),
                     Visible = !_lineVisible.TryGetValue(servo, out bool visible) || visible });
             SplineShowAllButton.Visibility = _legend.Any(item => !item.Visible) ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;

@@ -34,13 +34,17 @@ assert (viewer / 'Johnny5VR.portable').is_file()
 assert (viewer / 'Editor' / 'AnimationEditorPlayer.exe').is_file()
 assert (viewer / 'Editor' / 'coreclr.dll').is_file()
 assert (viewer / 'Config' / 'SpeedCalibration.json').is_file()
+robot = viewer / 'Config/Models/Robots/Johnny5Mix/johnny5_head.urdf'
+assert list((viewer / 'Config/Models/Robots').rglob('*.urdf')) == [robot]
+assert robot.with_suffix('.URDFconfig.json').is_file()
+assert not (viewer / 'Editor/Models').exists()
 for urdf in (viewer / 'Config' / 'Models').rglob('*.urdf'):
     for mesh in ET.parse(urdf).findall('.//mesh'):
         asset = (urdf.parent / mesh.attrib['filename']).resolve()
         assert asset.is_relative_to((viewer / 'Config').resolve()), str(asset)
         assert asset.is_file(), str(asset)
     animation = urdf.parent / 'Meshes' / 'Body' / 'Treads' / 'tread_animation.json'
-    if 'Johnny5FullBody' in urdf.parts:
+    if urdf == robot:
         assert animation.is_file(), 'Full robot needs its tread animation manifest'
         assert (urdf.parent / 'Meshes/Body/FallApart/fall_apart.json').is_file(), 'Full robot needs its baked disassembly clip'
     if animation.is_file():

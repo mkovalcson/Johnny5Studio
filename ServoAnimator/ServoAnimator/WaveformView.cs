@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // WaveformView.cs
 //
 // A SkiaSharp-based control that renders:
@@ -352,8 +352,9 @@ namespace ServoAnimator
         }
 
         internal double SelectedMarkerMoveOffset => _groupDragOffset;
+        internal bool IsMarkerMovePreviewActive => _dragTimes != null;
         internal double? MarkerMoveAnchor { get; private set; }
-        internal Func<double, IEnumerable<(double Time, int Lane)>> DragMarkersFrom { get; set; }
+        internal Func<double?, IEnumerable<(double Time, int Lane)>> DragMarkersFrom { get; set; }
         private HashSet<(double Time, int Lane)> _dragLaneMarkers;
         private HashSet<double> _dragTimes;
 
@@ -383,8 +384,8 @@ namespace ServoAnimator
             if (_dragTimes == null || MarkerMoveAnchor != anchor)
             {
                 MarkerMoveAnchor = anchor;
-                _dragLaneMarkers = (anchor.HasValue && DragMarkersFrom != null
-                    ? DragMarkersFrom(anchor.Value) : _selectedLaneMarkers).ToHashSet();
+                _dragLaneMarkers = (DragMarkersFrom != null
+                    ? DragMarkersFrom(anchor) : _selectedLaneMarkers).ToHashSet();
                 _dragTimes = _dragLaneMarkers.Select(marker => marker.Time).ToHashSet();
             }
             if (_dragTimes.Count == 0) return;

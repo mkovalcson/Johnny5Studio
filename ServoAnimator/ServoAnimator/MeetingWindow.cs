@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -119,9 +119,9 @@ internal sealed partial class MeetingWindow : Window
     }
     private static BackgroundLibraryItem DefaultSetup(string root)
     {
-        var model = UrdfModelSettings.Load(root); string config = Path.Combine(root, "URDFconfig.json");
+        var model = UrdfModelSettings.Load(root);
         return new() { Name = "Current editor setup", RobotModelFile = model.SelectedFile, Settings = new()
-        { Background = File.Exists(config) ? UrdfConfiguration.Load(config).Presentation.Clone() : new(), Framing = model.Framing.GetValueOrDefault(model.SelectedFile)?.Clone() ?? new() } };
+        { Background = ConfigurationStore.LoadUrdf(root, model.SelectedFile).Presentation.Clone(), Framing = model.Framing.GetValueOrDefault(model.SelectedFile)?.Clone() ?? new() } };
     }
     private void SceneChanged()
     {
@@ -147,6 +147,7 @@ internal sealed partial class MeetingWindow : Window
             var scene = _useSaved.IsChecked == true
                 ? _scenes.SelectedItem is BackgroundLibraryItem selected ? SavedSceneCommand.Read(_root, selected.FileName) : throw new InvalidDataException("Choose a saved scene.")
                 : _currentSetup;
+            scene.RobotModelFile = _currentSetup.RobotModelFile;
             if (string.IsNullOrWhiteSpace(scene.RobotModelFile) || !File.Exists(scene.RobotModelFile)) throw new FileNotFoundException("Choose an available robot in URDF Scene Setup.");
             if (scene.Settings?.Framing == null) throw new InvalidDataException("This scene has no saved camera view. Save a complete scene in URDF Scene Setup.");
             scene.Settings.Validate(_root);
@@ -252,6 +253,7 @@ internal sealed partial class MeetingWindow : Window
         Settings.UseSavedScene = _useSaved.IsChecked == true;
         if (_scenes.SelectedItem is BackgroundLibraryItem scene) Settings.SceneFile = scene.FileName;
         SelectedScene = Settings.ReadScene(_root);
+        if(SelectedScene!=null) SelectedScene.RobotModelFile=_currentSetup.RobotModelFile;
         File.WriteAllText(_settingsPath + ".tmp", ConfigPathService.Serialize(Settings, _root, new JsonSerializerOptions { WriteIndented = true })); File.Move(_settingsPath + ".tmp", _settingsPath, true);
     }
     private void SaveClicked(object sender, RoutedEventArgs e)

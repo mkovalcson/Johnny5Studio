@@ -43,10 +43,10 @@ public partial class MainWindow
             throw new InvalidOperationException("The saved range differs from the active one. Save or reload it in URDF Configuration first.");
         WriteTravelExtent(persisted,servo,min,max);
         Directory.CreateDirectory(root);
-        string temporary=Path.Combine(root,".urdf-travel-"+Guid.NewGuid().ToString("N")+".tmp");
+        string temporary=Path.Combine(Path.GetDirectoryName(path),".urdf-travel-"+Guid.NewGuid().ToString("N")+".tmp");
         try
         {
-            persisted.Save(temporary);
+            persisted.Save(temporary,root);
             if((File.Exists(path)?File.ReadAllText(path):null)!=original)
                 throw new InvalidOperationException("URDF Configuration changed on disk. Reopen Travel Extents and retry.");
             File.Move(temporary,path,true);
@@ -110,7 +110,7 @@ public partial class MainWindow
                 if(!double.IsFinite(e.Minimum)||!double.IsFinite(e.Maximum)||e.Minimum>=e.Maximum||
                     e.Minimum<active.SliderMinimum||e.Maximum>active.SliderMaximum)
                     throw new InvalidDataException("Minimum must be below maximum and within the slider limits.");
-                string path=Path.Combine(ConfigRoot,"URDFconfig.json");
+                string path=ConfigurationStore.UrdfConfigPath(ConfigRoot,view.LoadedModelFile);
                 if(ConfigurationHasUnsavedChanges())
                     throw new InvalidOperationException("Resolve the unsaved URDF or servo configuration changes before saving travel extents.");
                 SaveTravelExtentFile(path,view.LoadedModelFile,ConfigRoot,servo,active,e.Minimum,e.Maximum);

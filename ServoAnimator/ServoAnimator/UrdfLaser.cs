@@ -70,8 +70,20 @@ internal sealed partial class UrdfScene
     /// <summary>Show the toolbox (true) or the laser (false) on the laser's hinge.</summary>
     internal void SetToolboxShown(bool shown) { ToolboxShown = shown; ApplyLaserVisibility(); }
 
-    private bool LaserLinkVisible(string link) => !LaserHidden
-        && !(link == LaserHeadLink && ToolboxShown && HasToolbox) && !(link == ToolboxLink && !ToolboxShown);
+    private bool LaserLinkVisible(string link)
+    {
+        if (LaserHidden) return false;
+        const string extendedSupport = "body_laser_extended_support_link";
+        bool toolbox = ToolboxShown && HasToolbox;
+        return link switch
+        {
+            LaserHeadLink => !toolbox,
+            _ when link.StartsWith("body_laser_extended_", StringComparison.Ordinal) => !toolbox,
+            ToolboxLink => toolbox,
+            "body_laser_support_link" when _links.ContainsKey(extendedSupport) => toolbox,
+            _ => true
+        };
+    }
 
     private void ApplyLaserVisibility()
     {

@@ -34,6 +34,7 @@ public partial class MainWindow
         if (!ControllerOutputAllowed(false)) return;
         _controllerFireCommand = new ServoCommand { Servo = ServoNames.FireLaser, TextValue = new FireLaserCommand().ToJson() };
         _controllerFireClock.Restart(); AdvanceControllerFire();
+        UrdfRenderLoop.Current.RequestFrame();
     }
     private void StopControllerFire()
     {

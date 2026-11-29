@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using Microsoft.Win32;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -7,7 +7,6 @@ namespace Johnny5VR;
 
 internal sealed partial class ViewerWindow:Form
 {
-    private static string ReleaseVersion => typeof(ViewerWindow).Assembly.GetName().Version!.ToString(3);
     private ViewerSettings settings;
     private readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=StudioDesktopTheme.Input,TabStop=true};
     private readonly FlowLayoutPanel sidebar=new(){Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new(16)};
@@ -24,8 +23,8 @@ internal sealed partial class ViewerWindow:Form
     private Button? browseConfig;
     private readonly ComboBox robot=new(){Width=265,DropDownStyle=ComboBoxStyle.DropDownList};
     private readonly ComboBox backdrop=new(){Width=265,DropDownStyle=ComboBoxStyle.DropDownList};
-    private readonly NumericUpDown scale=Number(.1m,3,1,.05m),distance=Number(.5m,15,2.5m,.25m),horizontal=Number(-15,15,0,.25m),heading=Number(-180,180,0,5);
-    private readonly NumericUpDown robotFeet=Number(3,9,6,.1m),walkSpeed=Number(.2m,3,1.2m,.1m),snapAngle=Number(15,90,30,15);
+    private readonly NumericUpDown distance=Number(.5m,15,2.5m,.25m),horizontal=Number(-15,15,0,.25m),heading=Number(-180,180,0,5);
+    private readonly NumericUpDown walkSpeed=Number(.2m,3,1.2m,.1m),snapAngle=Number(15,90,30,15);
     private readonly CheckBox locomotionEnabled=new(){Text="Index controller movement",AutoSize=true,Checked=true};
     private readonly CheckBox grid=new(){Text="Show floor grid",AutoSize=true,Checked=true};
     private readonly StudioDesktopButton apply=new(){Text="Apply scene",Width=130,Height=36};
@@ -46,7 +45,7 @@ internal sealed partial class ViewerWindow:Form
     private double lastStats;
     private readonly bool smoke;
     private bool smokeReady;
-    private readonly PlaybackPlayer player=new();
+    private PlaybackPlayer player=new();
     private LibraryEntry[] library=[];
     private readonly ComboBox libraryType=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=110};
     private readonly ComboBox libraryPick=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
@@ -55,7 +54,7 @@ internal sealed partial class ViewerWindow:Form
     private string playbackWarnings="";
     private long lastPlaybackStatus;
     private Button? playButton;
-    private readonly CheckBox useSavedScene=new(){Text="Use editor robot and saved 3D scene for playback",AutoSize=true,Checked=true};
+    private readonly CheckBox useSavedScene=new(){Text="Use sequence robot and saved background for playback",AutoSize=true,Checked=true};
     private bool preparingScene;
     private string preparedSequence="";
     private ViewerSettings? playbackBase;
@@ -67,7 +66,7 @@ internal sealed partial class ViewerWindow:Form
         this.effectsSmoke=effectsSmoke;
         this.smoke=smoke;settings=initial;inputModeAtLaunch=initial.UseSteamVrBindings;
         useSavedScene.Checked=initial.UseSavedPlaybackScene;
-        Text=$"J5 Studio VR Player · {ReleaseVersion}";ClientSize=new(1280,900);MinimumSize=new(1000,680);StartPosition=FormStartPosition.CenterScreen;
+        Text="J5 Studio VR Player · 0.9.0";ClientSize=new(1280,900);MinimumSize=new(1000,680);StartPosition=FormStartPosition.CenterScreen;
         Font=new("Segoe UI",10);BackColor=StudioDesktopTheme.Background;ForeColor=StudioDesktopTheme.Text;KeyPreview=true;
         var sideHost=new Panel{Dock=DockStyle.Fill,BackColor=StudioDesktopTheme.Panel};
         var vrControls=new Panel{Dock=DockStyle.Bottom,Height=222,Padding=new(16,6,16,6)};
@@ -87,8 +86,6 @@ internal sealed partial class ViewerWindow:Form
         status.Dock=DockStyle.Top;status.Height=38;status.Padding=Padding.Empty;controllerReadout.Dock=DockStyle.Fill;
         statusHost.Controls.Add(controllerReadout);statusHost.Controls.Add(status);statusHost.Controls.Add(statusTitle);
         Controls.Add(workspace);Controls.Add(statusHost);
-        var identity=Johnny5.VrBridge.StudioBuildIdentity.Read(typeof(ViewerWindow).Assembly.Location);
-        Text+=" · build "+identity.BuildId[..Math.Min(12,identity.BuildId.Length)];
         AddLabel("JOHNNY 5 VR",17,true);AddLabel("Standalone scene viewer",10);
         AddLabel("Shared Config folder",10,true);sidebar.Controls.Add(config);config.Text=settings.ConfigFolder;
         var browse=Button("Choose Config folder…",()=>
@@ -98,17 +95,13 @@ internal sealed partial class ViewerWindow:Form
         });sidebar.Controls.Add(browse);browseConfig=browse;
         sidebar.Controls.Add(Button("Open J5 Studio VR Editor",()=>_=OpenEditor()));
         sidebar.Controls.Add(Button("Standalone playback",UseStandalone));
-        sidebar.Controls.Add(Button("Build information",()=>MessageBox.Show(this,
-            identity.Description+Environment.NewLine+typeof(ViewerWindow).Assembly.Location,
-            "J5 Studio VR Player build")));
         sidebar.Controls.Add(Button("Laser Range setup…",OpenArcadeSettings));
         sidebar.Controls.Add(Button("Laser Range · VR game",()=>{BuildArcadeMenu();vr?.Menu?.Navigation.Open();}));
         AddLabel("Robot",10,true);sidebar.Controls.Add(robot);AddLabel("3D backdrop",10,true);sidebar.Controls.Add(backdrop);
         sidebar.Controls.Add(useSavedScene);
         AddLabel("Placement",12,true);
-        Field("Full robot height (feet)",robotFeet);Field("Scene scale",scale);Field("Distance in front (metres)",distance);Field("Left / right (metres)",horizontal);Field("Scene heading (degrees)",heading);
-        robotFeet.Value=Math.Clamp((decimal)(settings.RobotHeightMetres/.3048f),3,9);
-        scale.Value=(decimal)settings.Scale;distance.Value=(decimal)settings.Distance;horizontal.Value=(decimal)settings.Horizontal;heading.Value=Math.Clamp((decimal)settings.Heading,-180,180);
+        Field("Distance in front (metres)",distance);Field("Left / right (metres)",horizontal);Field("Scene heading (degrees)",heading);
+        distance.Value=(decimal)settings.Distance;horizontal.Value=(decimal)settings.Horizontal;heading.Value=Math.Clamp((decimal)settings.Heading,-180,180);
         grid.Checked=settings.FloorGrid;sidebar.Controls.Add(grid);
         AddLabel("Index controllers",11,true);sidebar.Controls.Add(locomotionEnabled);
         inputMode.Items.AddRange(["Direct Index input","SteamVR action bindings"]);inputMode.SelectedIndex=initial.UseSteamVrBindings?1:0;sidebar.Controls.Add(inputMode);
@@ -161,7 +154,7 @@ internal sealed partial class ViewerWindow:Form
         {
             if(editor!=null&&!editor.Process.HasExited){e.Cancel=true;waitingForEditorClose=true;editor.RequestClose();status.Text="Close the editor and resolve any save dialogs before the viewer exits.";return;}
             editor?.Dispose();
-            closing=true;EndArcade();SystemEvents.DisplaySettingsChanged-=CleanDisplaysChanged;DisableCleanOutput(false);cleanSettingsWindow?.Close();controllerFeedback.Dispose();feedbackWindow?.Close();renderEnabled=false;Application.Idle-=RenderWhenIdle;player.Dispose();effectAudio.Dispose();vr?.Dispose();vr=null;renderer?.Dispose();renderer=null;
+            closing=true;EndArcade();SystemEvents.DisplaySettingsChanged-=CleanDisplaysChanged;DisableCleanOutput(false);cleanSettingsWindow?.Close();controllerFeedback.Dispose();feedbackWindow?.Close();renderEnabled=false;Application.Idle-=RenderWhenIdle;player.Dispose();effectAudio.Dispose();tvVideo.Dispose();vr?.Dispose();vr=null;renderer?.Dispose();renderer=null;
         };
         Application.Idle+=RenderWhenIdle;
         // All construction dimensions above are logical 96-DPI pixels. The manifest alone
@@ -171,6 +164,7 @@ internal sealed partial class ViewerWindow:Form
         Load+=(_,_)=>{menuLayoutReady=true;ResizeMenuControls();};
         DpiChanged+=(_,_)=>BeginInvoke(new Action(ResizeMenuControls));
         ResumeLayout(true);
+        FormClosed+=(_,_)=>environmentVideo.Dispose();
         Shown+=async (_,_)=>
         {
             if(layoutCheckOnly)return;
@@ -269,22 +263,29 @@ internal sealed partial class ViewerWindow:Form
     private async Task PreparePlaybackScene()
     {
         if(preparingScene||player.Current==null)return;
-        preparedSequence=player.Current.File;
-        if(!useSavedScene.Checked)return;
+        preparedSequence=PlaybackSceneKey();
+        if(!useSavedScene.Checked&&!player.Current.Effects.Any(c=>PlaybackEnvironment.IsCommand(c.Servo)&&c.Time<=player.Position))
+        {
+            bool running=player.Running;if(running)player.Toggle();preparingScene=true;
+            try{await EnsurePropPlacement();await PreparePlaybackProps();}
+            finally{preparingScene=false;if(running&&!closing)player.Toggle();}
+            return;
+        }
         bool resume=player.Running;if(resume)player.Toggle();preparingScene=true;apply.Enabled=save.Enabled=false;
         try
         {
-            var basis=playbackBase??settings;var selection=PlaybackLibrary.Scene(basis.ConfigFolder,player.Current.SceneReference,basis.Robot,basis.Backdrop);
+            var basis=playbackBase??settings;var selection=PlaybackLibrary.Scene(basis.ConfigFolder,player.Current.SceneReference,basis.Robot,basis.Backdrop,player.Current.RobotModelReference,player.Current.SceneryModelReference,player.Current.StartingSetup,player.Current.Effects,player.Position,useSavedScene.Checked);
             sceneNotices=selection.Warnings;
             if(selection.Warnings.Length>0){playbackWarnings=string.Join(" ",selection.Warnings);status.Text=playbackWarnings;}
-            string StageKey(ServoAnimator.UrdfStageSettings? stage)=>stage==null?"":System.Text.Json.JsonSerializer.Serialize(new{stage.DetectFloor,stage.FloorHeight,stage.Props});
-            if(selection.Robot.Equals(settings.Robot,StringComparison.OrdinalIgnoreCase)&&selection.Backdrop.Equals(settings.Backdrop,StringComparison.OrdinalIgnoreCase)&&StageKey(selection.Stage)==StageKey(settings.PlaybackStage))return;
+            string StageKey(ServoAnimator.UrdfStageSettings? stage)=>stage==null?"":System.Text.Json.JsonSerializer.Serialize(new{stage.DetectFloor,stage.FloorHeight,stage.Props,stage.RobotX,stage.RobotY,stage.HeadingDegrees});
+            if(selection.Robot.Equals(settings.Robot,StringComparison.OrdinalIgnoreCase)&&selection.Backdrop.Equals(settings.Backdrop,StringComparison.OrdinalIgnoreCase)&&StageKey(selection.Stage)==StageKey(settings.PlaybackStage)&&settings.AuthoredPropPlacement==(player.Current.PropCues.Length>0)){settings.PlaybackEnvironment=selection.Background;settings.EnvironmentTime=selection.EnvironmentTime;await PreparePlaybackProps();return;}
             var next=System.Text.Json.JsonSerializer.Deserialize<ViewerSettings>(System.Text.Json.JsonSerializer.Serialize(basis))!;
-            next.Robot=selection.Robot;next.Backdrop=selection.Backdrop;next.PlaybackStage=selection.Stage;
+            next.Robot=selection.Robot;next.Backdrop=selection.Backdrop;next.PlaybackStage=selection.Stage;next.PlaybackEnvironment=selection.Background;next.EnvironmentTime=selection.EnvironmentTime;next.AuthoredPropPlacement=player.Current.PropCues.Length>0;
             next.CleanOutputEnabled=settings.CleanOutputEnabled;next.CleanOutputDisplay=settings.CleanOutputDisplay;next.CleanOutputFullscreen=settings.CleanOutputFullscreen;next.CleanOutputWidth=settings.CleanOutputWidth;next.CleanOutputHeight=settings.CleanOutputHeight;next.CleanOutputOverlays=settings.CleanOutputOverlays;
             status.Text="Preparing saved playback scene…";
             var loaded=await Task.Run(()=>new UrdfReader().Load(next));if(closing)return;
             renderer!.Upload(loaded);scene=loaded;settings=next;ScanAssets();ResetCamera();
+            await PreparePlaybackProps();
         }
         catch(Exception ex){player.Stop();resume=false;status.Text="Saved scene could not load: "+ex.Message;Diagnostics.Log(ex);throw;}
         finally{preparingScene=false;if(!closing){apply.Enabled=save.Enabled=true;if(resume)player.Toggle();}}
@@ -376,7 +377,7 @@ internal sealed partial class ViewerWindow:Form
         Fill(robot,"Robots",settings.Robot,false);Fill(backdrop,"Scenery",settings.Backdrop,true);
     }
     private ViewerSettings ReadControls()=>new(){ConfigFolder=Path.GetFullPath(config.Text),Robot=(robot.SelectedItem as Asset)?.Path??throw new InvalidOperationException("Choose a robot."),
-        Backdrop=(backdrop.SelectedItem as Asset)?.Path??"",Scale=(float)scale.Value,RobotHeightMetres=(float)robotFeet.Value*.3048f,
+        Backdrop=(backdrop.SelectedItem as Asset)?.Path??"",
         ControllerLocomotion=locomotionEnabled.Checked,MoveSpeed=(float)walkSpeed.Value,SnapTurnDegrees=(float)snapAngle.Value,
         UseEditorFollowBackdrop=settings.UseEditorFollowBackdrop,ShowFollowStatus=settings.ShowFollowStatus,ShowTransport=settings.ShowTransport,ControllerConfirmation=settings.ControllerConfirmation,ControllerFeedbackVolume=settings.ControllerFeedbackVolume,
         CleanOutputEnabled=settings.CleanOutputEnabled,CleanOutputDisplay=settings.CleanOutputDisplay,CleanOutputFullscreen=settings.CleanOutputFullscreen,CleanOutputWidth=settings.CleanOutputWidth,CleanOutputHeight=settings.CleanOutputHeight,CleanOutputOverlays=settings.CleanOutputOverlays,
@@ -413,7 +414,7 @@ internal sealed partial class ViewerWindow:Form
         try{ReadControls().Save();status.Text="Settings saved in Johnny5VR/Settings. Apply scene to use any pending placement changes.";}
         catch(Exception ex){Fail(ex);}
     }
-    private void ResetCamera(){target=new(settings.Horizontal,(scene?.RobotHeightMetres??settings.Scale)*.55f,-settings.Distance);yaw=.28f;pitch=.16f;orbitDistance=3.3f*settings.Scale;}
+    private void ResetCamera(){target=new(settings.Horizontal,(scene?.RobotHeightMetres??1)*.55f,-settings.Distance);yaw=.28f;pitch=.16f;orbitDistance=3.3f;}
     private void StartVr()
     {
         if(vr!=null||scene==null)return;
@@ -429,7 +430,7 @@ internal sealed partial class ViewerWindow:Form
             {
                 renderEnabled=false;renderer?.Dispose();renderer=null;
                 renderer=new(viewport.Handle,viewport.Width,viewport.Height,session.Adapter);renderer.Upload(scene);vr=session;
-                if(editorMode&&editorReady&&editor!=null){vr.AttachEditor(editor.Process.Id,editor.Command,editor.Navigate,()=>editor.Desktop,editor.Pose,editor.Motion,editor.Config,editor.Recording);if(lastEditorFrame!=null)renderer.ApplyLive(lastEditorFrame,settings);}
+                if(editorMode&&editorReady&&editor!=null){vr.AttachEditor(editor.Process.Id,editor.Command,editor.Navigate,()=>editor.Desktop,editor.Pose,editor.Motion,editor.Config,editor.Recording);if(lastEditorFrame!=null)renderer.ApplyLive(lastEditorFrame,settings);vr.BodyMotion.Send=RouteBodyMotion;vr.BodyMotion.SendRecording=RouteBodyRecording;}
                 ApplyCleanOutput();BuildVrHome();
                 start.Enabled=false;stop.Enabled=true;status.Text="VR active · Index left stick: walk / strafe · Right stick: snap turn · Esc stops VR";
                 lastStats=clock.Elapsed.TotalSeconds;frames=0;
@@ -451,11 +452,11 @@ internal sealed partial class ViewerWindow:Form
         BridgeTiming.BeginFrame(1000.0/(vr?.RefreshRate is >1 and var hz?hz:60));
         try
         {
-            if(editorMode){var pumpStart=BridgeTiming.Start();PumpEditor();BridgeTiming.Stop(BridgeTiming.Section.Pump,pumpStart);}
+            if(editorMode){var pumpStart=BridgeTiming.Start();PumpEditor();BridgeTiming.Stop(BridgeTiming.Section.Pump,pumpStart);if(tvWeight>0||vr?.Tv!=null)ClearTv();}
             else
             {
             player.Tick();
-            if(!preparingScene&&player.Current!=null&&preparedSequence!=player.Current.File&&!loadingShow)
+            if(!preparingScene&&player.Current!=null&&(preparedSequence!=PlaybackSceneKey()||propSequence!=player.Current||propRig!=scene?.Rig)&&!loadingShow)
             {
                 _=PreparePlaybackSceneSafely();
             }
@@ -470,9 +471,12 @@ internal sealed partial class ViewerWindow:Form
                 else if(player.Current!=null){rig.Apply(player.Pose(),SecondaryMotion(rig));renderer.UpdatePose(rig.Palette);renderer.Apertures=rig.Apertures;}
                 else{rig.Apply(new());renderer.UpdatePose(rig.Palette);renderer.Apertures=Vector4.Zero;}
                 renderer.UpdateSecondary(rig,player.MouthAmplitude,player.RgbFrame);
-                renderer.UpdateEffects(rig.Bolts);
+                UpdatePlaybackProps(rig);
+                UpdateVisualPlayback(rig);
+                renderer.UpdateEffects(rig.Bolts.Concat(BeamParticles()).ToArray());
                 UpdateEffectAudio(rig);
             }
+            UpdateTv();
             if(Environment.TickCount64-lastPlaybackStatus>=250)
             {
                 lastPlaybackStatus=Environment.TickCount64;
@@ -482,14 +486,8 @@ internal sealed partial class ViewerWindow:Form
             }
             if(smoke&&smokeFrames>=70)ApplySecondarySmoke();
             if(effectsSmoke)ApplyEffectsSmoke();
-            var eye=target+new Vector3(MathF.Sin(yaw)*MathF.Cos(pitch),MathF.Sin(pitch),MathF.Cos(yaw)*MathF.Cos(pitch))*orbitDistance;
-            if(!editorMode)
-            {
-                renderer.CaptureCamera=settings.CleanOutputEnabled&&arcade==null&&scene?.Rig is {} shotRig&&
-                    player.Current is {CameraCues.Length:>0} current
-                    ?shotRig.CaptureShot(current.CameraCues,player.Position,eye,target):null;
-            }
-            bool tracked=renderer.Render(vr,Matrix4x4.CreateLookAt(eye,target,Vector3.UnitY),eye);
+            var (eye,look)=TvPreviewCamera(target+new Vector3(MathF.Sin(yaw)*MathF.Cos(pitch),MathF.Sin(pitch),MathF.Cos(yaw)*MathF.Cos(pitch))*orbitDistance,target);
+            bool tracked=renderer.Render(vr,Matrix4x4.CreateLookAt(eye,look,Vector3.UnitY),eye);
             if(settings.CleanOutputEnabled&&cleanOutputWindow!=null&&!renderer.CleanOutputActive)
                 DisableCleanOutput(true,"Clean Output unavailable — application preview restored. "+renderer.CleanOutputFailure);
             if(settings.CleanOutputEnabled&&settings.CleanOutputOverlays&&renderer.OverlayCaptureFailure.Length>0)status.Text="VR overlay capture unavailable; Clean Output continues with the scene. "+renderer.OverlayCaptureFailure;
@@ -509,7 +507,7 @@ internal sealed partial class ViewerWindow:Form
             }
             frames++;
             double elapsed=clock.Elapsed.TotalSeconds-lastStats;
-            if(elapsed>=1){performance.Text=$"{(vr==null?"Preview":"VR submission")}: {frames/elapsed:F1} fps"+(vr!=null?$"\n{vr.Width} × {vr.Height} per eye\n{vr.InputStatus}":"")+(!tracked?"\nWaiting for headset tracking":"")+(BridgeTiming.Summary!=""?"\n"+BridgeTiming.Summary:"");if(vr!=null){controllerReadout.Text=vr.InputDetails+"\n"+vr.TimingStatus;vr.Menu?.PlaybackStatus(player.Status,player.Running,player.TransportLabel);}frames=0;lastStats=clock.Elapsed.TotalSeconds;}
+            if(elapsed>=1){performance.Text=$"{(vr==null?"Preview":"VR submission")}: {frames/elapsed:F1} fps"+(vr!=null?$"\n{vr.Width} × {vr.Height} per eye\n{vr.InputStatus}":"")+(!tracked?"\nWaiting for headset tracking":"")+(BridgeTiming.Summary!=""?"\n"+BridgeTiming.Summary:"");if(vr!=null){controllerReadout.Text=vr.InputDetails+"\n"+vr.TimingStatus;vr.Menu?.PlaybackStatus(player.Status,player.Running);}frames=0;lastStats=clock.Elapsed.TotalSeconds;}
             if(smoke&&scene!=null&&smokeReady)
             {
                 smokeFrames++;
@@ -594,3 +592,4 @@ internal sealed partial class ViewerWindow:Form
         else MessageBox.Show(this,ex.Message,"J5 Studio VR Player",MessageBoxButtons.OK,MessageBoxIcon.Information);
     }
 }
+

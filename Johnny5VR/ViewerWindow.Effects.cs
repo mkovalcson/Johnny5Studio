@@ -41,5 +41,6 @@ internal sealed partial class ViewerWindow
         }
         rig.SetEffects(previewEffects??player.Effects,previewEffects!=null?effectClock.Elapsed.TotalSeconds:Math.Min(player.Position,player.Current?.Duration??0));
     }
-    private void UpdateEffectAudio(AnimationRig rig)=>effectAudio.Step(previewEffects??player.Effects,previewEffects!=null?effectClock.Elapsed.TotalSeconds:player.Position,previewEffects!=null||player.Running,rig.LaserVisible,settings.ConfigFolder);
+    private void UpdateEffectAudio(AnimationRig rig)=>effectAudio.Step(previewEffects??player.Effects,previewEffects!=null?effectClock.Elapsed.TotalSeconds:player.Position,previewEffects!=null||player.Running,rig.LaserVisible,settings.ConfigFolder,previewEffects!=null?-1:player.Epoch,previewEffects!=null?0:player.AudioStartPosition);
 }
+

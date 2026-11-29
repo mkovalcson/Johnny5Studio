@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -13,12 +13,15 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);packaging/**;Releases/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Shared/VR/StudioBuildIdentity.cs" Link="Bridge/StudioBuildIdentity.cs" />
+    <Compile Include="../Shared/EditorUI/UrdfPropTimeline.cs" Link="Props/UrdfPropTimeline.cs" />
+    <Compile Include="../Shared/EditorUI/UrdfWhiteboardMarkers.cs" Link="Props/UrdfWhiteboardMarkers.cs" />
+    <Compile Include="../Shared/VR/BufferedRecording.cs" Link="Bridge/BufferedRecording.cs" />
     <Compile Include="../Shared/VR/SceneWire.cs" Link="Bridge/SceneWire.cs" />
     <Compile Include="../Shared/VR/DesktopWire.cs" Link="Bridge/DesktopWire.cs" />
     <Compile Include="../Shared/VR/EditorCommands.cs" Link="Bridge/EditorCommands.cs" />
     <Compile Include="../Shared/VR/PoseWire.cs" Link="Bridge/PoseWire.cs" />
     <Compile Include="../Shared/VR/CasterWheelTravel.cs" Link="Bridge/CasterWheelTravel.cs" />
+    <Compile Include="../Shared/EditorUI/VideoFrameLayout.cs" Link="Bridge/VideoFrameLayout.cs" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="SharpDX.Direct3D11" Version="4.2.0" />
     <PackageReference Include="SharpDX.D3DCompiler" Version="4.2.0" />

@@ -1,15 +1,9 @@
 <Project>
-  <PropertyGroup>
-    <!-- Solution builds share the last committed stamp. A direct Desktop build
-         allocates the next one, or uses the explicit Desktop release version. -->
-    <UseGeneratedEditorVersion Condition="'$(MSBuildProjectName)' == 'ServoAnimator' and ('$(EditorReleaseVersion)' != '' or ('$(BuildingSolutionFile)' != 'true' and '$(BuildingInsideVisualStudio)' != 'true' and '$(StudioReleaseVersion)' == ''))">true</UseGeneratedEditorVersion>
-  </PropertyGroup>
-  <Import Project="../../Shared/StudioVersion.targets" />
   <!-- WPF's temporary compiler project must reuse the outer build's assembly
        attributes, not allocate another daily iteration. Design-time builds do
        not generate a release stamp either. -->
   <Target Name="PrepareAnimationEditorVersion" BeforeTargets="GetAssemblyVersion"
-          Condition="'$(DesignTimeBuild)' != 'true' and '$(UseGeneratedEditorVersion)' == 'true'">
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(MSBuildProjectName)' == 'ServoAnimator'">
     <PropertyGroup>
       <_EditorVersionRecord>$(MSBuildProjectDirectory)\..\Build\PROJECT_VERSION.json</_EditorVersionRecord>
       <_EditorVersionScript>$(MSBuildProjectDirectory)\..\tools\Stamp-AnimationEditor.ps1</_EditorVersionScript>

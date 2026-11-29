@@ -54,7 +54,7 @@ public sealed partial class RobotHeadView
             _staticBackdropAspect = settings.BackgroundMode == UrdfBackgroundMode.Image && _configuredBackground is ImageBrush image
                 && image.ImageSource.Width > 0 && image.ImageSource.Height > 0 ? image.ImageSource.Width / image.ImageSource.Height : 0;
             ConfigureMovingBackground(settings);
-            try { ConfigureStage(settings); }
+            try { if (!_startupSceneryPending) ConfigureStage(settings); }
             catch (System.Exception ex) { _status.Text = "3D backdrop: " + ex.Message; }
             _presentationSignature = signature;
         }

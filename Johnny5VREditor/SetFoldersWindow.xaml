@@ -21,6 +21,13 @@
             <TextBox x:Name="ConfigBox"/>
         </DockPanel>
 
+        <Label Content="Applio folder" Target="{Binding ElementName=ApplioBox}" FontWeight="Bold" Padding="0"/>
+        <DockPanel Margin="0,4,0,10">
+            <Button DockPanel.Dock="Right" Content="Browse…" Width="80"
+                    Margin="6,0,0,0" Click="BrowseApplio_Click"/>
+            <TextBox x:Name="ApplioBox"/>
+        </DockPanel>
+
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="OK" Width="80" Click="Ok_Click" IsDefault="True"/>
             <Button Content="Cancel" Width="80" Margin="6,0,0,0"

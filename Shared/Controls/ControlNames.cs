@@ -128,7 +128,10 @@ public enum ServoNames
     B_WristRoll,
     // Appended 2026-11-12: both tracks rotate front-down about the pelvis drum (URDF only).
     B_TipToe,
-    CameraShot,
+    B_ToolArmSwivel,
+    /// <summary>URDF-only text command that changes background scenery on the timeline.</summary>
+    URDFBackground,
+    URDFProp,
 }
 
 public enum ServoSpeed

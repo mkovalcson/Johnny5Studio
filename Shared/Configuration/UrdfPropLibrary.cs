@@ -6,6 +6,25 @@ namespace ServoAnimator;
 public sealed record UrdfPropPlacement(string ModelFile, double X = 0, double Y = 0, double Height = 0,
     double Yaw = 0, double Pitch = 0, double Roll = 0, double Scale = 1)
 {
+    public UrdfPropPlacementType? PlacementType { get; init; }
+    public bool? KeepOnFloor { get; init; }
+    public double? FloorContactZ { get; init; }
+    /// <summary>Optional #RRGGBB for props with coloured parts, such as a whiteboard marker's ink colour.</summary>
+    public string Color { get; init; }
+    public void ValidateCoordinates()
+    {
+        if (!string.IsNullOrWhiteSpace(Color) && !System.Text.RegularExpressions.Regex.IsMatch(Color.Trim(), "^#?[0-9A-Fa-f]{6}$"))
+            throw new InvalidDataException("Enter the prop colour as #RRGGBB, for example #1E50C8.");
+        if (new[] { X, Y, Height, Yaw, Pitch, Roll, Scale }.Any(n => !double.IsFinite(n)) ||
+            Math.Abs(X)>1000 || Math.Abs(Y)>1000 || Math.Abs(Height)>1000 || Scale < .001 || Scale > 100 ||
+            FloorContactZ.HasValue && !double.IsFinite(FloorContactZ.Value) || PlacementType.HasValue && !Enum.IsDefined(PlacementType.Value))
+            throw new InvalidDataException("Use finite prop coordinates within ±1000 m and scale .001–100.");
+    }
+    public static UrdfPropPlacement FromLibrary(string root, string file)
+    {
+        var defaults = UrdfPropDefaults.Read(root, file);
+        return new(file) { PlacementType = defaults.PlacementType, KeepOnFloor = defaults.KeepOnFloor, FloorContactZ = defaults.FloorContactZ };
+    }
     public string Resolve(string root)
     {
         if (!ConfigurationPaths.TryResolve(root, ModelFile, out string file) ||
@@ -18,6 +37,7 @@ public sealed record UrdfPropPlacement(string ModelFile, double X = 0, double Y 
             Math.Abs(X)>1000 || Math.Abs(Y)>1000 || Math.Abs(Height)>1000 ||
             Scale < .001 || Scale > 100)
             throw new InvalidDataException("Use finite prop coordinates within ±1000 m and scale .001–100.");
+        ValidateCoordinates();
         return file;
     }
 }

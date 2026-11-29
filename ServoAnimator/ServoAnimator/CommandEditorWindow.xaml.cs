@@ -110,9 +110,12 @@ namespace ServoAnimator
                 {
                     foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.LoadBackdrop))
                         BackdropCommand.Read(command.TextValue).Validate(FolderSettings.Load()?.ConfigFolderOrDefault ?? AppContext.BaseDirectory);
+                    foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.URDFProp))
+                        UrdfPropCommand.Read(command.TextValue).Validate(_configRoot);
+                    foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.URDFBackground))
+                        BackdropCommand.ReadBackground(command.TextValue).Validate(_configRoot);
                     foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.FallApart))
                         FallApartCommand.Read(command.TextValue);
-                    foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.CameraShot)) CameraShotCue.Read(command.TextValue);
                     foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.TvFront)) TvFrontCommand.Read(command.TextValue);
                     foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.TvShow)) TvShowCommand.Read(command.TextValue);
                     foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.TvReturn)) TvReturnCommand.Read(command.TextValue);
@@ -275,6 +278,46 @@ namespace ServoAnimator
         {
             if ((sender as FrameworkElement)?.DataContext is not CommandVM vm) return;
 
+            if (vm.Command.Servo == ServoNames.URDFProp)
+            {
+                try
+                {
+                    var owner = Owner as MainWindow;
+                    var dialog = new UrdfPropEditorWindow(UrdfPropCommand.Read(vm.TextValue), _configRoot,
+                        owner?.PropPreviewSource, _session.Merge(_sourceDoc.Commands), vm.Command.OffsetSeconds, _sourceDoc.SplineServos) { Owner = this };
+                    if (dialog.ShowDialog() == true)
+                    {
+                        vm.TextValue = dialog.Result.ToJson();
+                        foreach (var finger in dialog.GripValues)
+                        {
+                            var existing = _items.FirstOrDefault(i => i.Command.Servo == finger.Key && i.Command.Control == null && i.Command.OffsetSeconds == vm.Command.OffsetSeconds);
+                            if (existing != null) existing.Command.NumericValue = (int)Math.Round(finger.Value);
+                            else
+                            {
+                                var command = new ServoCommand { Servo = finger.Key, NumericValue = (int)Math.Round(finger.Value), OffsetSeconds = vm.Command.OffsetSeconds, GroupId = vm.Command.GroupId, Speed = ServoSpeed.NoChange, Reason = "Prop grip" };
+                                _doc.Commands.Add(command); _items.Add(new CommandVM(command, _moveServoNow, _moveServoNowText, _moveChildNow, _configureGangSpeedNow, _configureChildSpeedNow, _splineDraft));
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, "URDF Prop"); }
+                return;
+            }
+
+            if (vm.Command.Servo == ServoNames.URDFBackground)
+            {
+                try
+                {
+                    var preset = BackdropCommand.ReadBackground(vm.TextValue);
+                    var dialog = new BackdropEditorWindow(preset, _configRoot, backgroundOnly: true, source: (Owner as MainWindow)?.PropPreviewSource)
+                    { Owner = this, Title = "Change Background" };
+                    if (dialog.ShowDialog() == true)
+                        vm.TextValue = BackdropCommand.ReadBackground(dialog.Result.ToJson()).ToJson();
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, "URDF Background"); }
+                return;
+            }
+
             if (vm.Command.Servo == ServoNames.LoadBackdrop)
             {
                 try
@@ -284,7 +327,7 @@ namespace ServoAnimator
                     try { selected = BackdropCommand.Read(vm.TextValue).SceneFile; } catch { /* The picker can repair an invalid old value. */ }
                     var dialog = new Microsoft.Win32.OpenFileDialog
                     {
-                        Title = "Load Scene — select a saved scene",
+                        Title = "Apply Scene Preset — choose a saved preset",
                         Filter = "Saved scene (*.json)|*.json",
                         InitialDirectory = System.IO.Directory.Exists(BackgroundLibrary.Folder(root, scenes: true))
                             ? BackgroundLibrary.Folder(root, scenes: true) : root,
@@ -293,7 +336,9 @@ namespace ServoAnimator
                     if (dialog.ShowDialog(this) == true)
                     {
                         var scene = SavedSceneCommand.Read(root, dialog.FileName);
-                        vm.TextValue = new BackdropCommand { SceneFile = scene.FileName }.ToJson();
+                        var current=BackdropCommand.Read(vm.TextValue);
+                        var scope=new SceneApplyOptionsWindow(scene.Name,current.Apply) {Owner=this};
+                        if(scope.ShowDialog()==true) vm.TextValue = new BackdropCommand { SceneFile = scene.FileName,Apply=scope.Result }.ToJson();
                     }
                 }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, "Load Scene"); }
@@ -436,23 +481,6 @@ namespace ServoAnimator
                 if (form.ShowDialog() == true) vm.TextValue = form.Result;
                 return;
             }
-            if (vm.Command.Servo == ServoNames.CameraShot)
-            {
-                CameraShotCue current;
-                try { current = CameraShotCue.Read(vm.TextValue); } catch { current = new(); }
-                var form = new CommandSettingsWindow("Camera Shot",
-                    "Frame Johnny automatically in the desktop scene or VR Clean Output.") { Owner = this };
-                var shot = form.AddChoice("Shot", new[] { "Standard view", "Tight", "Wide", "Hand · Left", "Hand · Right" },
-                    (int)current.Shot, "Standard returns to the normal scene camera.");
-                var transition = form.AddChoice("Transition", new[] { "Cut", "Blend" }, current.Seconds == 0 ? 0 : 1,
-                    "Cut switches immediately. Blend uses the duration below.");
-                var seconds = form.AddNumber("Blend seconds", current.Seconds == 0 ? 2 : current.Seconds, .01, 60, "Default: 2 seconds.");
-                var front = form.AddNumber("Stage Front offset", current.StageFront, -360, 360,
-                    "Wide only. Degrees from the detected back-wall normal, or from the stage's +X direction when there is no named back wall.");
-                form.Apply = () => new CameraShotCue((CameraShot)shot(), transition() == 0 ? 0 : seconds(), front()).ToJson();
-                if (form.ShowDialog() == true) vm.TextValue = form.Result;
-                return;
-            }
             if (vm.Command.Servo == ServoNames.TvFront)
             {
                 TvFrontCommand current;
@@ -463,7 +491,7 @@ namespace ServoAnimator
                 var fill = form.AddNumber("Screen fill", current.Fill, .2, 1,
                     "How much of the view the screen fills in its limiting direction: 0.85 leaves a small border, 1 fills edge to edge");
                 var screen = form.AddText("Screen link", current.Screen,
-                    "Backdrop URDF link whose box is the screen. The Matrix Construct backdrop's TV is " + TvFrontCommand.DefaultScreen + ".");
+                    "URDF link whose box is the screen: in the backdrop, or on a placed prop. The Matrix Construct backdrop's TV is " + TvFrontCommand.DefaultScreen + "; the Mobile Whiteboard prop's board is whiteboard_screen_link.");
                 form.Apply = () =>
                 {
                     var settings = new TvFrontCommand { Seconds = seconds(), Fill = fill(), Screen = string.IsNullOrWhiteSpace(screen()) ? TvFrontCommand.DefaultScreen : screen() };
@@ -622,8 +650,9 @@ namespace ServoAnimator
             Add(ServoNames.URDFZoom, false);
             foreach (var camera in Enum.GetValues<ServoNames>().Where(UrdfCameraCommands.IsCamera)) Add(camera, false);
             Add(ServoNames.LoadBackdrop, false);
+            Add(ServoNames.URDFBackground, false);
+            Add(ServoNames.URDFProp, false);
             Add(ServoNames.FallApart, false);
-            Add(ServoNames.CameraShot, false);
             Add(ServoNames.TvFront, false);
             Add(ServoNames.TvShow, false);
             Add(ServoNames.TvReturn, false);
@@ -692,7 +721,7 @@ namespace ServoAnimator
         public bool IsTrackForward => Command.Servo == ServoNames.TrackForward;
         public string ValueToolTip => Command.Servo == ServoNames.URDFSpin ? "Cumulative degrees: 720 is two positive turns; -720 is two negative turns. Spline between values for continuous motion." : Command.Servo == ServoNames.TrackForward ? "Speed in cm/s: positive forward, negative reverse, zero stops. URDF stage only." : "Command value in native control units";
         public bool IsTextServo => Command.IsTextServo;
-        public string BuilderLabel => Command.Servo == ServoNames.LoadBackdrop ? "Choose Scene…" : "Build…";
+        public string BuilderLabel => Command.Servo == ServoNames.URDFProp ? "Props…" : Command.Servo == ServoNames.LoadBackdrop ? "Choose Scene…" : Command.Servo == ServoNames.URDFBackground ? "Background…" : "Build…";
 
         public bool SupportsSpeed =>
             !Command.IsTextServo &&

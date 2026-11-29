@@ -14,7 +14,7 @@ Standalone movies/sequences now evaluate FireLaser, HideLaser, ToolboxSwap and F
 
 A > Robot effects provides timeline-free laser, disassemble and reassemble previews in standalone and VR editor modes. Pause playback first. Laser preview temporarily shows the laser; Clear effect preview restores timeline/default state. The full-body baked clip is bundled under its model's Meshes/Body/FallApart folder. The head-only model has no full-body disassembly clip.
 
-## Controller posing
+## Controller posing (0.9.0)
 
 A > Pose robot with controllers opens the dedicated editor and hides its floating workspace. Pause/stop playback: all supported controls appear in stable label banks beside the robot, cyan for individuals and purple for gangs. Select a label with Trigger, release, then hold Trigger on the circular dial and point around its arc. The dial shows native limits, a green zero/default marker, and the current value. Other labels hide while you adjust and return when you release. Right stick up/down provides fine adjustment; Reset default previews zero. The X closes the dial without another change. Robot X/Y and heading have pageable local ranges to avoid hypersensitive motion. A hover leader identifies the selected robot location without covering the scene in lines. Head, eye/flap/vent gangs, individual body joints, hand-opening gangs and robot scene placement are available where supported by the model. The right controller points, with left fallback.
 
@@ -38,7 +38,7 @@ Physical robot output is disabled in the VR editor copy. Hardware control remain
 
 ## Standalone playback and navigation
 
-The independent player retains movie/sequence selection, calibrated joints, audio, looping and manual Next triggers. The A-button menu supports stick navigation and trigger selection. Compatibility notices identify unsupported effects; use live editor mode for finishes, scene textures, video/TV and other editor effects. Standalone playback never writes project files or controls hardware.
+The independent player retains movie/sequence selection, calibrated joints, audio, looping and manual Next triggers. The A-button menu supports stick navigation and trigger selection. Standalone playback supports waist LCD text/images, transporter beam visuals and audio, timeline environment/scene changes, and still/moving image or video backdrops. A 2D backdrop is a large world-fixed scenic surface behind the robot, with a neutral floor; video follows sequence time and pauses with playback. Background-only changes preserve robot placement and props. Scene placement yields to newer individual timeline movement. Authored camera moves and zooms do not move the headset. Live editor mode remains available for model finishes and editor-specific rendering. Standalone playback never writes project files or controls hardware.
 
 Version 0.5 adds voice-envelope mouth illumination (front orange and red/green side LEDs), signed tread phases, roller rotation and trailing-caster steering. Track Forward uses the editor's cm/s units with deterministic 20 ms integration and exact command boundaries. Both tread belts counter-rotate during a spin. The portable model includes its `tread_animation.json` and every referenced phase mesh. Repeating live tread meshes reuse cached GPU buffers.
 
@@ -46,26 +46,26 @@ Version 0.5.1 also applies the editor's selected curved-surface smoothing to sta
 
 All four 16-pixel eye/vent rings now follow authored RGB commands, including brightness, sides and animated patterns. The standalone emulator is ported from the VR editor, preserving Arduino color-order handling and movie-to-movie state carry. Front eye segments/diffusers and rear vent LEDs, halos and inner-tube glow use the model's physical dimensions. Eye/Vent Light Intensity and Audio LED Gain come from URDF configuration. These glow surfaces approximate the editor's rendering; the independent player does not reproduce every WPF point/spot light. No RGB command means lights start off, matching the editor. Human locomotion does not drive the robot's tread animation.
 
-Left Index stick walks/strafe; right stick snap turns. Panel/menu interaction pauses locomotion. SteamVR standing poses and calibrated per-eye projection are unchanged from the headset-tested 0.2.3 behavior. Full robot defaults to six feet; room scaling is independent. Direct Index legacy axis mapping `[1,3,3,0,0]` is preserved. Optional action bindings include panel grab. No teleportation, VR keyboard, controller models or eye tracking yet.
+Left Index stick walks/strafe; right stick snap turns. Panel/menu interaction pauses locomotion. SteamVR standing poses and calibrated per-eye projection are unchanged from the headset-tested 0.2.3 behavior. Models retain their authored URDF dimensions at 1:1 metre scale in both standalone and live editor rendering. Direct Index legacy axis mapping `[1,3,3,0,0]` is preserved. Optional action bindings include panel grab. No teleportation, VR keyboard, controller models or eye tracking yet.
 
 ## Build and checks
 
 ```powershell
 
+dotnet publish Johnny5VR.csproj -c Release -r win-x64 --self-contained true -o packaging/publish-current
+
+dotnet publish ../Johnny5VREditor/ServoAnimator.csproj -c Release -r win-x64 --self-contained true -o packaging/editor-current
+
+dotnet packaging/publish-current/Johnny5VR.dll --check
+
+dotnet packaging/publish-current/Johnny5VR.dll --smoke
+
+dotnet packaging/publish-current/Johnny5VR.dll --editor-smoke --config <isolated-test-Config>
+
+python tools/build_portable.py --publish packaging/publish-current --editor-publish packaging/editor-current
+
 $version = (Get-Content ../ServoAnimator/Build/PROJECT_VERSION.json -Raw | ConvertFrom-Json).version
-dotnet publish Johnny5VR.csproj -c Release -r win-x64 --self-contained true -o "packaging/publish-$version" "-p:StudioReleaseVersion=$version"
-
-dotnet publish ../Johnny5VREditor/ServoAnimator.csproj -c Release -r win-x64 --self-contained true -o "packaging/editor-$version" "-p:StudioReleaseVersion=$version"
-
-dotnet "packaging/publish-$version/Johnny5VR.dll" --check
-
-dotnet "packaging/publish-$version/Johnny5VR.dll" --smoke
-
-dotnet "packaging/publish-$version/Johnny5VR.dll" --editor-smoke --config <isolated-test-Config>
-
-python tools/build_portable.py --publish "packaging/publish-$version" --editor-publish "packaging/editor-$version"
-
-python tools/verify_portable.py "../Releases/VR/$version/J5-Studio-VR-Full-$version-win-x64.zip"
+python tools/verify_portable.py "../Releases/VR/$version/Johnny5VR-$version-win-x64-portable.zip"
 
 ```
 
@@ -97,3 +97,41 @@ Packaging includes self-contained .NET runtimes, both apps, robot/backdrop runti
 
 SharpDX 4.2.0 (MIT), NAudio 2.2.1 (MIT), editor dependencies listed in its project, and Valve OpenVR 2.15.6 (BSD). Runtime and dependency notices accompany the portable package. SteamVR, headset drivers and graphics drivers are installed separately. OpenVR references: https://github.com/ValveSoftware/openvr/tree/v2.15.6 and https://github.com/ValveSoftware/openvr/wiki/IVRCompositor_Overview.
 
+
+
+## Timeline props and true-scale VR (2.27.11)
+
+Standalone sequence and movie playback now evaluates URDF Prop commands using the same ownership and interpolation engine as the editors. Place, Attach, Release, Hide and Show retain named instances. Parent-prop offsets keep markers mounted on whiteboards; hand attachments follow the complete animated arm and both wrist joints. Pickup transfers the existing instance, so no marker remains duplicated on its board. Floor-standing props preserve floor contact after rotation and scale. Whiteboard markers use their selected colors, magnetically stick when placed or released near a writing surface, and leave ink when their nib contacts it. Seeking reconstructs ownership and filters ink to the selected time. Starting or looping a sequence resets its timeline prop and ink history; static scene props remain part of the selected scene.
+
+Prop models and colored variants use persistent GPU buffers. During movement, the player updates their transforms; growing ink uses a reusable dynamic buffer. Both headset eyes and the desktop preview draw the same evaluated frame. Prop models must be installed under Config with their referenced assets.
+
+VR now preserves the dimensions authored in URDF: one model metre is one VR metre. Robot-height normalization and global scene resizing have been removed from standalone playback and live editor rendering. Legacy Scale and RobotHeightMetres settings are ignored, and the corresponding controls have been removed. Distance and scene heading change placement, not size. An explicit scale authored on a prop or URDF mesh remains part of that asset. No CAD meshes or sequence commands are changed by this update.
+
+Checks: `--timeline-prop-check` exercises parenting, hand following, release, floor contact, seeking, loop resets, colors, ink and GPU buffer reuse without a headset. `--prop-sequence-preview <Config> <sequence-relative-path> <output-folder>` renders read-only diagnostic frames of the whiteboard Function Test sequence.
+
+
+## Player-buffered body recording and overdub (2.28.0)
+
+Choose Follow / Record > Body recording > Record in Player or Overdub in Player.
+The Player snapshots the current Editor sequence, cursor, model and calibration,
+prepares a local native model, and records timestamped, speed-limited body samples
+at the Player tracking/render rate. Editor scene requests and window captures stop
+during the take. The Editor process stays responsive and protects its timeline.
+
+Overdub plays existing sequence audio and unarmed controls locally in the Player
+while capturing the armed controls. Neck capture remains off unless enabled, and
+waist swivel remains on the timeline unless its Follow setting is enabled. Sampling
+does not wait for Editor screen updates. Recording supports up to ten minutes;
+overdub stops at the sequence end. Authored camera movements remain unused in VR.
+
+B or Stop finishes the take and sends all frames to the Editor in one compressed
+transfer. Replay reviews the draft. Keep inserts it in one Undo step; Discard leaves
+the timeline untouched. Save the sequence after Keep. The complete sampled take
+is retained under Diagnostics/BufferedTakes. A failed transfer can be retried from
+the recording menu. After a restart, Recover Player recording loads a .j5body file;
+open the same sequence at the original cursor with the same model/calibration
+before retrying. Interrupted files recover their complete sample prefix. Microphone
+capture remains in the Editor; the motion recovery file does not contain its audio.
+
+Both Player and VR Editor must be updated together (bridge protocol 12). Existing
+configuration assets and raw tracking diagnostics remain in place.

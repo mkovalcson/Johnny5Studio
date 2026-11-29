@@ -9,3 +9,12 @@ In the VR Editor, open **Playback → Compact transport panel**. You can also st
 5. **Keep** adds the take as one undoable timeline edit; save the sequence afterward. **Discard** clears the draft without writing commands.
 
 Replay uses temporary playback data and does not drive physical hardware. The scene bridge update requires the matching VR Player and VR Editor from the same package. Existing Config, calibration and sequence files are not replaced.
+
+
+## Record microphone audio with VR body motion
+
+Open **Body recording / overdub → Microphone and Applio settings…** in the headset, or **Config → VR Body Recording Audio…** in the VR Editor. Turn on microphone capture, select a device, and save the settings. The microphone is off by default. Save and name the sequence before starting a voice take.
+
+With **Overdub**, the existing sequence plays while the microphone records. Use headphones to keep that audio out of the mic. The draft replay previews the captured voice using the editor's usual single-source audio playback, where the latest active cue wins. Keep adds the new audio and body commands to the timeline without deleting existing audio cues; if a Play cue occupies the recording start, the new voice cue starts at the next free millisecond.
+
+Enable **Automatically Convert Voice when Recording Finishes and you select "Keep Take"** to process the recorded microphone WAV in Applio. Keep finalizes the draft and starts conversion in the background. The converted WAV replaces the active cue when ready, and the source WAV is retained. Right-click a recorded audio handle and select **Convert Voice with Applio…** to preview alternatives or retry with a different pitch. Save the sequence after the cue updates. Sequence and Movie exports include the referenced original and converted files.

@@ -31,6 +31,19 @@ public partial class MainWindow
         _vrPoseTouched.Clear();UpdateServoState(.3);
         check(Math.Abs(_rows.First(r=>r.Servo==ServoNames.NeckTurn).Value-22)<.01,"Unarmed face-tracked neck motion continues during body overdub.");
         FinishVrRecording("Test stop");check(!IsRunning&&VrHasTake,"Stop pauses playback and leaves a draft take for review.");
+        // Exercise audio attachment without opening a capture or playback device.
+        _vrBodyAudioPath = System.IO.Path.Combine(ConfigRoot, "Projects", "draft-mic.wav");
+        try
+        {
+            var mergedAudio = MergeVrRecordedTake(_doc.Commands, out var microphone);
+            check(microphone.OffsetSeconds == .101 && mergedAudio.Count(c => c.Servo == ServoNames.Play) == 2,
+                "Body audio preserves the existing Play cue and uses the next free millisecond.");
+            check(microphone.AudioTrim.CommandsLinked && mergedAudio.Where(c => c.Reason == "VR body recording")
+                .All(c => c.AudioTakeId == microphone.AudioTakeId && c.AudioSourceSeconds >= 0),
+                "New microphone audio is linked to the new body commands only.");
+            check(_doc.Commands.Count == originals.Length, "Attaching temporary voice audio does not change the authored timeline.");
+        }
+        finally { _vrBodyAudioPath = null; }
         PlaybackSpeedSlider.Value=.75;int undo=_undoStack.Count;var documentCommands=_doc.Commands;var savedCursor=_cursorTime;
         var replay=new VrRecordingRequest(Guid.NewGuid().ToString(),VrPoseToken(),VrRecordingAction.Replay,VrRecordingTracks.LeftArm);
         ApplyVrRecordingRequest(replay);
@@ -59,5 +72,6 @@ public partial class MainWindow
         SetCursor(.1);ApplyVrRecordingRequest(new(Guid.NewGuid().ToString(),VrPoseToken(),VrRecordingAction.Record,VrRecordingTracks.LeftArm));
         SetCursor(.4);check(!_vrRecording,"Changing the timeline cursor stops an active take.");
         _vrRecordedCommands.Clear();_vrRecordedServos.Clear();
+        RunBufferedEditorChecks(check,source);
     }
 }

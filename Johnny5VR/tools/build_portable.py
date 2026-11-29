@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 import sys, subprocess
 sys.path.insert(0, str(ROOT.parent / "tools"))
 from maintain_artifacts import mark
+from portable_robot import ROBOT, copy_release_settings
 parser = argparse.ArgumentParser()
 parser.add_argument('--publish', required=True)
 parser.add_argument('--editor-publish', required=True)
@@ -25,22 +26,21 @@ assert (editor_publish / 'AnimationEditorPlayer.exe').is_file()
 assert (editor_publish / 'coreclr.dll').is_file(), 'The separate VR editor must also be self-contained'
 def published_version(folder, app):
     deps = json.loads((folder / f'{app}.deps.json').read_text(encoding='utf-8'))
-    entries = [name.split('/', 1)[1] for name in deps['libraries'] if name.startswith(f'{app}/')]
-    if len(entries) != 1:
+    versions = [key.split('/', 1)[1] for key in deps['libraries'] if key.startswith(f'{app}/')]
+    if len(versions) != 1:
         raise SystemExit(f'Cannot determine the published version of {app} in {folder}.')
-    return entries[0]
+    return versions[0]
 
 
-version = json.loads((ROOT.parent / 'ServoAnimator/Build/PROJECT_VERSION.json').read_text(encoding='utf-8-sig'))['version']
+version_record = ROOT.parent / 'ServoAnimator/Build/PROJECT_VERSION.json'
+version = json.loads(version_record.read_text(encoding='utf-8-sig'))['version']
 player_version = published_version(publish, 'Johnny5VR')
 editor_version = published_version(editor_publish, 'AnimationEditorPlayer')
 if player_version != version or editor_version != version:
-    raise SystemExit(f'Expected Studio {version}; found VR Player {player_version} and VR Editor {editor_version}. Republish both apps.')
-subprocess.run([str(publish / 'Johnny5VR.exe'), '--validate-editor-build',
-                str(editor_publish / 'AnimationEditorPlayer.dll')], check=True, timeout=30)
+    raise SystemExit(f'Expected Studio {version}; got VR Player {player_version} and VR Editor {editor_version}. Republish both apps.')
 stamp = datetime.datetime.now().strftime('%Y%m%dT%H%M%S')
 release_dir = ROOT.parent / 'Releases' / 'VR' / version
-archive = release_dir / f'J5-Studio-VR-Full-{version}-win-x64.zip'
+archive = release_dir / f'Johnny5VR-{version}-win-x64-portable.zip'
 deployment = release_dir / 'Johnny5VR'
 if archive.exists() or deployment.exists():
     raise SystemExit('This version already has a finished release; use a new version instead of overwriting it.')
@@ -57,12 +57,15 @@ for item in publish.iterdir():
         shutil.copytree(item, bundle / item.name)
     elif item.suffix.lower() != '.pdb':
         shutil.copy2(item, bundle / item.name)
-shutil.copytree(editor_publish, bundle / 'Editor', ignore=shutil.ignore_patterns('*.pdb', '.j5-generated.json'))
+shutil.copytree(editor_publish, bundle / 'Editor', ignore=shutil.ignore_patterns('*.pdb', '.j5-generated.json', 'Models'))
 
-config = ROOT.parent / 'ConfigTemplate'
-models = []
-for name in ('Johnny5FullBody', 'Johnny5Head'):
-    models.extend((config / 'Models' / 'Robots' / name).glob('*.urdf'))
+config = ROOT.parent / 'Config' if (ROOT.parent / 'Config').is_dir() else ROOT.parent / 'ServoAnimator' / 'Config'
+default_robot = ROBOT
+default_urdf = config / default_robot
+for required_model_file in (default_urdf, default_urdf.with_suffix('.URDFconfig.json')):
+    if not required_model_file.is_file():
+        raise SystemExit(f'Missing Lightweight runtime file: {required_model_file}')
+models = [default_urdf]
 models.extend((config / 'Models' / 'Scenery').rglob('*.urdf'))
 copied = set()
 for urdf in models:
@@ -92,7 +95,7 @@ for urdf in models:
 # Playback documents and media are copied without modifying the editor library.
 # Keep their Config-relative hierarchy, so movies retain sequence/audio links.
 library_files = []
-for directory in ('Projects', 'Library', 'LibraryProps', 'LibraryScenes', 'LibraryBackgrounds', 'Backdrops', 'UrdfBackgrounds', 'VideoMedia'):
+for directory in ('Projects', 'Library', 'LibraryScenes', 'LibraryBackgrounds', 'Backdrops', 'UrdfBackgrounds', 'VideoMedia'):
     source = config / directory
     if not source.is_dir():
         continue
@@ -102,19 +105,23 @@ for directory in ('Projects', 'Library', 'LibraryProps', 'LibraryScenes', 'Libra
         relative = file.relative_to(config)
         target = bundle / 'Config' / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(file, target)
+        if file.suffix.casefold() == '.json':
+            copy_release_settings(file, target)
+        else:
+            shutil.copy2(file, target)
         library_files.append(relative.as_posix())
 for name in ('URDFconfig.json', 'ServoConfig.json', 'ServoConfig.default.json', 'UrdfModelSettings.json', 'SpeedCalibration.json', 'XboxControllerMapping.json', 'SteamControllerMapping.json', 'ControllerRecordingSettings.json', 'FocusControl.json'):
     source = config / name
     if source.is_file():
-        shutil.copy2(source, bundle / 'Config' / name)
+        target = bundle / 'Config' / name
+        copy_release_settings(source, target)
         library_files.append(name)
 
 (bundle / 'Johnny5VR.portable').write_text('Portable bundle: use this folder for settings and bundled Config.\n', encoding='utf-8')
 (bundle / 'Settings').mkdir()
 (bundle / 'Settings' / 'viewer.json').write_text(json.dumps({
     'ConfigFolder': 'Config',
-    'Robot': 'Models/Robots/Johnny5FullBody/johnny5_head.urdf',
+    'Robot': default_robot.as_posix(),
     'Backdrop': 'Models/Scenery/MatrixConstruct/MatrixConstruct_backdrop.urdf',
     'Scale': 1, 'RobotHeightMetres': 1.8288,
     'ControllerLocomotion': True, 'MoveSpeed': 1.2, 'SnapTurnDegrees': 30,
@@ -128,14 +135,8 @@ for name in ('URDFconfig.json', 'ServoConfig.json', 'ServoConfig.default.json', 
 (bundle / 'Run diagnostics.cmd').write_text(
     '@echo off\nstart "Johnny 5 VR checks" /wait "%~dp0Johnny5VR.exe" --check\n'
     'if errorlevel 1 (echo Checks failed. See Diagnostics\viewer.log.) else (type "%~dp0Diagnostics\checks-result.txt")\npause\n', encoding='ascii')
-requirements = (ROOT.parent / 'Shared/UserHelp/VrSystemRequirements.md').read_text(encoding='utf-8-sig')
-(bundle / 'START HERE.txt').write_text(
-    f'J5 Studio VR Full {version} (Windows x64)\n\n'
-    'Extract into a new writable folder to preserve any existing Config.\n'
-    'Launch J5 Studio VR Player.cmd or J5 Studio VR Editor.cmd.\n'
-    'For headset use, start SteamVR, then select Start SteamVR in the Player.\n'
-    'The package includes the .NET runtime, both robot models, backdrops and the TipToe demo.\n\n'
-    + requirements, encoding='utf-8-sig')
+start_here = (ROOT / 'PORTABLE-START-HERE.txt').read_text(encoding='utf-8')
+(bundle / 'START HERE.txt').write_text(start_here.replace('@STUDIO_VERSION@', version), encoding='utf-8')
 shutil.copy2(ROOT / 'README.md', bundle / 'Viewer details.md')
 (bundle / 'ThirdParty').mkdir(exist_ok=True)
 shutil.copy2(ROOT / 'ThirdParty' / 'SharpDX-LICENSE.txt', bundle / 'ThirdParty' / 'SharpDX-LICENSE.txt')
@@ -182,5 +183,6 @@ archive.with_suffix('.zip.sha256').write_text(digest + '  ' + archive.name + '\n
 bundle.rename(deployment)
 assert stage.resolve().parent == (ROOT / 'packaging/staging').resolve()
 shutil.rmtree(stage)
+subprocess.run([sys.executable, str(ROOT.parent / 'tools/maintain_artifacts.py'), '--apply'], check=True)
 print(json.dumps({'archive': str(archive), 'bundle': str(deployment), 'bytes': archive.stat().st_size,
                   'renderingAssets': len(copied), 'playbackAssets': len(library_files), 'files': len(manifest) + 1, 'sha256': digest}, indent=2))

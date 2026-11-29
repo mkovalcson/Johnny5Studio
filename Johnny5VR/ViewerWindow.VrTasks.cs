@@ -1,4 +1,4 @@
-using Johnny5.VrBridge;
+﻿using Johnny5.VrBridge;
 namespace Johnny5VR;
 internal sealed partial class ViewerWindow
 {
@@ -57,7 +57,7 @@ internal sealed partial class ViewerWindow
             new("Controller feedback · Sounds / Voice / Off",()=>{BuildControllerFeedbackMenu();menu.GoBack=BuildVrSettingsMenu;}),
             new("Compact transport: "+(settings.ShowTransport?"Shown":"Hidden"),()=>{SetTransportVisible(!settings.ShowTransport);BuildVrSettingsMenu();}),
             new("Bring compact transport here",()=>{SetTransportVisible(true);vr.Transport.Recenter();menu.Navigation.Close();}),
-            new("Reset my VR position",()=>vr.ResetPosition())],"Controller mappings stay unchanged. Follow mode left A toggles mirror; left B opens/closes Selections. In Movement, left stick drives the robot and right stick moves you. Either trigger switches to Hand unless the visible laser is lowered. Right stick click toggles finger tracking. Right A opens the menu and right B stops/back. Scene and input-backend settings are available in the desktop sidebar.");
+            new("Reset my VR position",()=>vr.ResetPosition())],"Controller mappings stay unchanged. Follow mode left A toggles mirror; left B opens/closes Selections. Left stick drives/turns the robot; right stick moves/turns you. Right A opens the menu and right B stops/back. Scene and input-backend settings are available in the desktop sidebar.");
     }
     private void SetTransportVisible(bool visible)
     {
@@ -69,7 +69,7 @@ internal sealed partial class ViewerWindow
         session.Transport.Source=()=>
         {
             if(!editorMode)return new(player.Current?.Name??"No sequence loaded",Math.Min(player.Position,player.Current?.Duration??0),false,false,false,player.Status) {PlayLabel=player.TransportLabel};
-            var pose=lastEditorFrame?.Pose;var motion=session.BodyMotion;
+            var pose=bufferedPose??lastEditorFrame?.Pose;var motion=session.BodyMotion;
             return new("VR Editor sequence",pose?.Cursor??0,pose?.Recording==true,pose?.HasTake==true,motion.Following,
                 motion.RecordingPending?motion.Status:pose?.RecordingMessage is {Length:>0} message?message:"Record or overdub from the current timeline cursor.")
                 {Rehearsal=true,Pending=motion.RecordingPending,Countdown=motion.Countdown,Elapsed=pose?.RecordedSeconds??0,Replaying=pose?.Replaying==true};
@@ -82,7 +82,7 @@ internal sealed partial class ViewerWindow
                 if(action is 2 or 8){BeginInvoke(new Action(()=>_=TransportRecord(action==8)));return;}
                 if(editorMode)
                 {
-                    var motion=session.BodyMotion;var pose=lastEditorFrame?.Pose;
+                    var motion=session.BodyMotion;var pose=bufferedPose??lastEditorFrame?.Pose;
                     if(action==1&&motion.Active){motion.Stop("Stopped from rehearsal panel",byUser:true);return;}
                     VrRecordingAction? request=action switch
                     {5=>VrRecordingAction.Replay,6=>VrRecordingAction.Keep,7=>VrRecordingAction.Discard,

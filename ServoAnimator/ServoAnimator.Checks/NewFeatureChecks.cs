@@ -53,23 +53,30 @@ internal static partial class Program
                 Check(total == (int)Math.Round(.125 * 44100), "Audio thread ends at the requested sample independently of UI refresh");
             }
             string script = Path.Combine(root, "mock converter.bat");
-            File.WriteAllText(script, "@echo off\r\nif not \"%J5_NOPAUSE%\"==\"1\" exit /b 2\r\ncopy /y \"%~1\" \"%~dpn1_j5.wav\" >nul\r\nexit /b 0\r\n");
-            string converted = RecordedVoiceConverter.ConvertAsync(wav, script).GetAwaiter().GetResult();
+            string applio = Path.Combine(root, "mock Applio");
+            Directory.CreateDirectory(Path.Combine(applio, "env"));
+            foreach (string file in new[] { @"env\python.exe", "core.py", "voice model.pth", "voice index.index" })
+                File.WriteAllText(Path.Combine(applio, file), "");
+            var voice = new ApplioVoiceSettings { Model = "voice model.pth", Index = "voice index.index", Pitch = -7 };
+            File.WriteAllText(script, "@echo off\r\nif not \"%J5_NOPAUSE%\"==\"1\" exit /b 2\r\nif not exist \"%~1\\core.py\" exit /b 3\r\nif not \"%~nx2\"==\"voice model.pth\" exit /b 4\r\nif not \"%~nx3\"==\"voice index.index\" exit /b 5\r\nif not \"%J5_PITCH%\"==\"-7\" exit /b 6\r\ncopy /y \"%~4\" \"%J5_OUTPUT%\" >nul\r\nexit /b 0\r\n");
+            string converted = RecordedVoiceConverter.ConvertAsync(wav, applio, voice, script).GetAwaiter().GetResult();
             Check(File.Exists(converted) && Path.GetFileName(converted) == "voice take_j5.wav", "Background converter handles spaces and no-pause environment");
             void Fails(string expected)
             {
-                try { RecordedVoiceConverter.ConvertAsync(wav, script).GetAwaiter().GetResult(); throw new Exception("Expected conversion failure"); }
+                try { RecordedVoiceConverter.ConvertAsync(wav, applio, voice, script).GetAwaiter().GetResult(); throw new Exception("Expected conversion failure"); }
                 catch (IOException ex) { Check(ex.Message.Contains(expected), "Converter reports " + expected); }
             }
-            Fails("already exists"); File.Delete(converted);
+            string second = RecordedVoiceConverter.ConvertAsync(wav, applio, voice, script).GetAwaiter().GetResult();
+            Check(second != converted && File.Exists(second) && File.Exists(converted), "Reconversion keeps the earlier result");
+            File.Delete(converted);
             File.WriteAllText(script, "@exit /b 7\r\n"); Fails("code 7");
             File.WriteAllText(script, "@exit /b 0\r\n"); Fails("did not create");
-            File.WriteAllText(script, "@echo bad>\"%~dpn1_j5.wav\"\r\n@exit /b 0\r\n");
-            try { RecordedVoiceConverter.ConvertAsync(wav, script).GetAwaiter().GetResult(); throw new Exception("Accepted corrupt WAV"); }
+            File.WriteAllText(script, "@echo bad>\"%J5_OUTPUT%\"\r\n@exit /b 0\r\n");
+            try { RecordedVoiceConverter.ConvertAsync(wav, applio, voice, script).GetAwaiter().GetResult(); throw new Exception("Accepted corrupt WAV"); }
             catch (FormatException) { Check(true, "Corrupt converter output is rejected"); }
             Check(File.Exists(wav), "Conversion failures preserve the original recording");
-            var setting = JsonSerializer.Deserialize<RecordingWindowSettings>(JsonSerializer.Serialize(new RecordingWindowSettings { RecordAudio = true, AutomaticallyConvertVoice = true }));
-            Check(setting.AutomaticallyConvertVoice && setting.RecordAudio, "Voice conversion preference persists");
+            var setting = JsonSerializer.Deserialize<RecordingWindowSettings>(JsonSerializer.Serialize(new RecordingWindowSettings { RecordAudio = true, AutomaticallyConvertVoice = true, Applio = voice }));
+            Check(setting.AutomaticallyConvertVoice && setting.RecordAudio && setting.Applio == voice, "Voice conversion preferences persist");
 
             string model = ModelLocations.DefaultRobot(FolderSettings.Load()?.ConfigFolderOrDefault ?? AppContext.BaseDirectory);
             var xml = XDocument.Load(model);

@@ -27,6 +27,7 @@ namespace ServoAnimator
 
         public static bool SameContent(ServoCommand a, ServoCommand b) =>
             a.AudioTakeId == b.AudioTakeId && a.AudioSourceSeconds == b.AudioSourceSeconds &&
+            a.VoiceConversion == b.VoiceConversion &&
             (ReferenceEquals(a.AudioTrim, b.AudioTrim) || a.AudioTrim?.SameAs(b.AudioTrim) == true) &&
             a.OffsetSeconds == b.OffsetSeconds && a.Servo == b.Servo && a.Control == b.Control &&
             a.NumericValue == b.NumericValue && a.TextValue == b.TextValue &&

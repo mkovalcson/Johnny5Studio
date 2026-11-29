@@ -21,7 +21,8 @@ internal sealed partial class ViewerWindow
             new("Gold",()=>Choose(VrPoseAction.Appearance,4)),
             new("Follow speed sliders…",ShowFollowSpeeds),
             new("Neutral pose defaults…",ShowNeutralPose),
-            new("Smoothing / Input Scaling…",ShowInputTuning)],
+            new("Smoothing / Input Scaling…",ShowInputTuning),
+            new("View the controller cheat sheet",()=>{vr.CheatSheet.Show();menu.Navigation.Close();})],
             "Choose accessory and finish. Left B closes this menu and resumes following. Right B stops Follow. Movement is held while selecting.");
         menu.FollowSelections=true;menu.Navigation.Open();
     }
@@ -35,7 +36,7 @@ internal sealed partial class ViewerWindow
             bool selected=i<3?pose.Accessory==(i==0?1:i==1?2:0):i==3?pose.Appearance!=4:pose.Appearance==4;
             menu.Rows[i]=menu.Rows[i] with{Label=(selected?"● ":"○ ")+names[i]};
         }
-        menu.Detail(pose.AppearanceBusy?"Preparing robot appearance… Follow is held. Left B closes the menu.":"Left B closes and resumes Follow. Left stick: robot; right stick: you. Left stick click: laser up/down. Left trigger: fire when lowered. Right A: regular menu.");
+        menu.Detail(pose.AppearanceBusy?"Preparing robot appearance… Follow is held. Left B closes the menu.":"Left B closes and resumes Follow. Left stick: robot; right stick: you. Either trigger: Movement / Hand mode (fires when the laser is lowered). Left stick click: laser up/down. Right stick click: finger tracking. Right A: regular menu.");
     }
     private ServoAnimator.FollowSpeedControl[] visibleFollowSpeeds=[];
     internal static ServoAnimator.FollowSpeedControl[] MainFollowSpeeds=>new[]{new ServoAnimator.FollowSpeedControl(FollowSpeedSettings.AllFingers,"All fingers + thumbs · L/R",2)}

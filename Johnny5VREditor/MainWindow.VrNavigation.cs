@@ -28,6 +28,8 @@ public partial class MainWindow
             case VrEditorCommand.Stop:SequenceStop_Click(this,new RoutedEventArgs());break;
             case VrEditorCommand.Undo:UndoSteps(1);break;
             case VrEditorCommand.Redo:Redo_Executed(this,null);break;
+            case VrEditorCommand.ConfigureBodyRecordingAudio:
+                Dispatcher.BeginInvoke(new Action(OpenVrBodyRecordingAudio));break;
             case VrEditorCommand.PreviewFireLaser:
             case VrEditorCommand.PreviewDisassemble:
             case VrEditorCommand.PreviewReassemble:

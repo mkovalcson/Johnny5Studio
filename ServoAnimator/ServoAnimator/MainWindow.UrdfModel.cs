@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -7,6 +7,12 @@ namespace ServoAnimator;
 
 public partial class MainWindow
 {
+    private static DataTemplate RobotModelTemplate()
+    {
+        var label = new FrameworkElementFactory(typeof(TextBlock));
+        label.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(RobotModelChoice.DisplayName)));
+        return new DataTemplate { VisualTree = label };
+    }
     private Window _sceneSetupWindow;
     private void UrdfModel_Click(object sender, RoutedEventArgs e)
     {
@@ -34,6 +40,10 @@ public partial class MainWindow
         dock.SetResourceReference(Panel.BackgroundProperty, "AppBackground");
         var footer = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         DockPanel.SetDock(footer, Dock.Bottom); dock.Children.Add(footer);
+        var modelCountsLoad = new CancellationTokenSource();
+        window.Closed += (_, _) => modelCountsLoad.Cancel();
+        CancellationTokenSource robotChoiceLoad = null;
+        window.Closed += (_, _) => robotChoiceLoad?.Cancel();
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(3, 0, 0, 8), Foreground = Brushes.WhiteSmoke };
         var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
         DockPanel.SetDock(header, Dock.Top); dock.Children.Add(header);
@@ -84,7 +94,7 @@ public partial class MainWindow
             result.Background.Stage ??= new(); result.Background.Stage.RobotFraming = result.Framing.Clone();
             return result;
         }
-        BackgroundLibraryItem CurrentScene() => new() { RobotModelFile = view.LoadedModelFile ?? UrdfModelSettings.DefaultModelFile, Settings = CurrentDraft() };
+        BackgroundLibraryItem CurrentScene() => new() { RobotModelFile = view.LoadedModelFile ?? UrdfModelSettings.Load(ConfigRoot).SelectedFile, Settings = CurrentDraft() };
         string Signature(BackgroundLibraryItem item)
         {
             var settings = BackdropCommand.Read(item.Settings.ToJson());
@@ -138,7 +148,7 @@ public partial class MainWindow
             }
             ApplyLibraryScene(item); activeScene = item; background.Presentation = view.CaptureBackground();
             savedSignature = Signature(item); Checkpoint(); RefreshScenes(item.FileName); BuildTabs();
-            status.Text = $"Scene saved: {item.Name}. Robot, background, placement and camera are included.";
+            status.Text = $"Scene preset saved: {item.Name}. Background, placement, camera and props are included; the robot model remains a sequence choice.";
             return true;
         }
         void BuildTabs()
@@ -147,34 +157,206 @@ public partial class MainWindow
             draft = view.CaptureCurrentFraming();
             var robot = Tab("Robot");
             Heading(robot, "Robot model");
-            Text(robot, "Choose the robot you are animating. Scenery is selected under Background.");
-            var robotPath = new TextBox { Text = ConfigPathService.Reference(ConfigRoot, view.LoadedModelFile ?? UrdfModelSettings.DefaultModelFile), IsReadOnly = true,
-                ToolTip = "Path relative to Config" }; robot.Children.Add(robotPath);
-            var robotButtons = new WrapPanel(); robot.Children.Add(robotButtons);
-            Button(robotButtons, "Change Robot Model…", () =>
+            var models = ModelLocations.ListRobots(ConfigRoot);
+            string currentFile = CurrentScene().RobotModelFile;
+            var current = models.FirstOrDefault(model => PathsEqual(model.File, currentFile));
+            var robotPicker = new ComboBox
             {
-                var pick = new Microsoft.Win32.OpenFileDialog { Filter = "Robot URDF model|*.urdf", Title = "Choose the robot model", FileName = ConfigPathService.Resolve(ConfigRoot, robotPath.Text),
-                    InitialDirectory = Directory.Exists(ModelStorage.Folder(ConfigRoot, false)) ? ModelStorage.Folder(ConfigRoot, false) : ConfigRoot };
-                if (pick.ShowDialog(window) != true) return;
-                var item = CurrentScene(); item.RobotModelFile = pick.FileName; item.FileName = activeScene?.FileName;
-                var models = UrdfModelSettings.Load(ConfigRoot);
-                item.Settings.Framing = models.Framing.TryGetValue(pick.FileName, out var frame) ? frame : view.CaptureCurrentFraming();
-                ApplyLibraryScene(item); background.Presentation = view.CaptureBackground(); Checkpoint(); BuildTabs();
-                status.Text = "Robot loaded. Save Scene to store the complete combination.";
-            });
-            Text(robot, "Keep the model's mesh folders alongside its URDF file.");
+                ItemsSource = models,
+                ItemTemplate = RobotModelTemplate(),
+                SelectedItem = current,
+                IsEnabled = models.Count > 0,
+                MaxWidth = 440,
+                MinWidth = 250,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            System.Windows.Automation.AutomationProperties.SetName(robotPicker, "Robot model");
+            robot.Children.Add(robotPicker);
+            async Task LoadTriangleCounts()
+            {
+                foreach (var model in models)
+                {
+                    try
+                    {
+                        long triangles = await Task.Run(() => RobotModelGeometry.CountTriangles(model.File, modelCountsLoad.Token), modelCountsLoad.Token);
+                        if (modelCountsLoad.IsCancellationRequested) return;
+                        model.TriangleCount = triangles;
+                    }
+                    catch (OperationCanceledException) { return; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+                    {
+                        status.Text = $"Triangle count unavailable for {model.Name}: {ex.Message}";
+                    }
+                }
+            }
+            _ = LoadTriangleCounts();
+            if (models.Count == 0)
+                Text(robot, "No robot models found under Models\\Robots.");
+            robotPicker.SelectionChanged += async (_, _) =>
+            {
+                if (robotPicker.SelectedItem is not RobotModelChoice choice) return;
+                robotChoiceLoad?.Cancel();
+                if (Equals(choice, current))
+                {
+                    await view.ResumeStartupPreviewIfEmptyAsync();
+                    return;
+                }
+                using var load = new CancellationTokenSource();
+                robotChoiceLoad = load;
+                var token = load.Token;
+                bool interruptedStartup = false;
+                try
+                {
+                    string discardFingerprint = null;
+                    string previousModel = UrdfModelSettings.Load(ConfigRoot).SelectedFile;
+                    if (!PathsEqual(previousModel, choice.File))
+                    {
+                        if (_urdfConfigWindow != null)
+                            throw new InvalidOperationException("Close URDF Configuration before switching robots.");
+                        if (UnsavedUrdfConfiguration() is { } unsaved)
+                        {
+                            var decision = MessageBox.Show(window,
+                                $"The current robot has unsaved URDF settings. Save them before switching to {choice.Name}?\n\n"
+                                + "Yes saves and switches. No discards the changes when the new robot loads.",
+                                "Switch robot model", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                            if (decision == MessageBoxResult.Cancel)
+                            {
+                                status.Text = "Robot switch canceled. Current URDF settings kept.";
+                                return;
+                            }
+                            if (decision == MessageBoxResult.Yes)
+                            {
+                                ConfigurationStore.SaveUrdfModel(_urdfConfig, ConfigurationStore.UrdfProfilePath(ConfigRoot, previousModel), ConfigRoot, previousModel);
+                                MarkUrdfConfigurationSaved(System.Text.Json.JsonSerializer.Serialize(_urdfConfig));
+                                ConfigureUrdfConfigWatcher();
+                            }
+                            else discardFingerprint = unsaved;
+                        }
+                    }
+                    interruptedStartup = view.StartupPreviewPending;
+                    ForEachHeadView(v => { if (v.StartupRobotPending) v.CancelStartupPreview(); });
+                    status.Text = $"Loading {choice.Name}…";
+                    var prepared = await Task.Run(() => UrdfScene.PrepareGeometry(choice.File, true, token), token);
+                    if (token.IsCancellationRequested || !ReferenceEquals(sceneDocument, _doc)) return;
+                    var item = CurrentScene();
+                    item.RobotModelFile = choice.File;
+                    var settings = UrdfModelSettings.Load(ConfigRoot);
+                    item.Settings.Framing = settings.Framing.TryGetValue(choice.File, out var frame) ? frame : view.CaptureCurrentFraming();
+                    ApplyLibraryScene(item, prepared, discardFingerprint);
+                    background.Presentation = view.CaptureBackground();
+                    Checkpoint();
+                    BuildTabs();
+                    status.Text = $"Loaded {choice.Name}. Save Scene to store this setup.";
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                catch (Exception ex)
+                {
+                    if (!token.IsCancellationRequested) status.Text = $"Could not switch to {choice.Name}. {ex.Message}";
+                }
+                finally
+                {
+                    if (ReferenceEquals(robotChoiceLoad, load))
+                    {
+                        robotChoiceLoad = null;
+                        if (!PathsEqual(view.LoadedModelFile, choice.File))
+                        {
+                            robotPicker.SelectedItem = current;
+                            if (interruptedStartup) await view.ResumeStartupPreviewIfEmptyAsync();
+                        }
+                    }
+                }
+            };
+
+            var activeModelConfig = PathsEqual(currentFile, view.LoadedModelFile)
+                ? _urdfConfig : ConfigurationStore.LoadUrdf(ConfigRoot, currentFile);
+            var savedFinish = activeModelConfig.Rendering.RobotFinish;
+            Heading(robot, "Robot finish");
+            var finishPicker = new ComboBox
+            {
+                ItemsSource = new[] { "Original colors", "Gold Johnny" },
+                SelectedIndex = (int)savedFinish,
+                MinWidth = 250, MaxWidth = 440, HorizontalAlignment = HorizontalAlignment.Left
+            };
+            System.Windows.Automation.AutomationProperties.SetName(finishPicker, "Robot finish");
+            robot.Children.Add(finishPicker);
+
+            bool supportsAccessory = RobotModelGeometry.SupportsAccessory(currentFile);
+            Heading(robot, "Shoulder accessory");
+            var savedAccessory = activeModelConfig.Rendering.DefaultAccessory;
+            var accessoryPicker = new ComboBox
+            {
+                ItemsSource = Enum.GetValues<UrdfAccessory>(),
+                SelectedItem = supportsAccessory ? savedAccessory : UrdfAccessory.None,
+                IsEnabled = supportsAccessory,
+                MinWidth = 250, MaxWidth = 440, HorizontalAlignment = HorizontalAlignment.Left
+            };
+            System.Windows.Automation.AutomationProperties.SetName(accessoryPicker, "Shoulder accessory");
+            robot.Children.Add(accessoryPicker);
+            if (!supportsAccessory) Text(robot, "This model has no selectable shoulder accessory.");
+            void SaveAppearance(Action<UrdfRenderingSettings> change)
+            {
+                int separator = _savedConfigurationFingerprint?.IndexOf('\n') ?? -1;
+                var baseline = separator >= 0
+                    ? System.Text.Json.JsonSerializer.Deserialize<UrdfConfiguration>(_savedConfigurationFingerprint[(separator + 1)..])
+                    : null;
+                if (baseline != null) change(baseline.Rendering);
+                var persisted = ConfigurationStore.LoadUrdf(ConfigRoot, currentFile);
+                change(persisted.Rendering);
+                ConfigurationStore.SaveUrdfModel(persisted, ConfigurationStore.UrdfConfigPath(ConfigRoot, currentFile), ConfigRoot, currentFile);
+                if (PathsEqual(currentFile, UrdfModelSettings.Load(ConfigRoot).SelectedFile))
+                {
+                    change(_urdfConfig.Rendering);
+                    if (baseline != null)
+                        MarkUrdfConfigurationSaved(System.Text.Json.JsonSerializer.Serialize(baseline));
+                    _urdfConfigWindow?.ApplySavedAppearance(change);
+                }
+                ApplyUrdfConfigurationToViews();
+                PushHeadPose();
+                UpdateDocumentStatusIndicators();
+            }
+            finishPicker.SelectionChanged += (_, _) =>
+            {
+                var finish = (UrdfRobotFinish)finishPicker.SelectedIndex;
+                if (finish == savedFinish) return;
+                try
+                {
+                    SaveAppearance(rendering => rendering.RobotFinish = finish);
+                    savedFinish = finish;
+                    status.Text = $"Saved {finishPicker.SelectedItem} as the robot finish for this model.";
+                }
+                catch (Exception ex)
+                {
+                    finishPicker.SelectedIndex = (int)savedFinish;
+                    status.Text = ex.Message;
+                }
+            };
+            accessoryPicker.SelectionChanged += (_, _) =>
+            {
+                if (!supportsAccessory || accessoryPicker.SelectedItem is not UrdfAccessory accessory || accessory == savedAccessory) return;
+                try
+                {
+                    SaveAppearance(rendering => rendering.DefaultAccessory = accessory);
+                    savedAccessory = accessory;
+                    status.Text = $"Saved {accessory} as the default shoulder accessory for this model.";
+                }
+                catch (Exception ex)
+                {
+                    accessoryPicker.SelectedItem = savedAccessory;
+                    status.Text = ex.Message;
+                }
+            };
 
             var backdrop = Tab("Background");
             Heading(backdrop, "Background");
             Text(backdrop, "Choose what appears behind the robot.");
             var controls = new StackPanel(); backdrop.Children.Add(controls);
             bool was3D = background.Presentation.BackgroundMode == UrdfBackgroundMode.Urdf3D;
-            UrdfBackgroundControls.Build(controls, window, background, ConfigRoot, () => Run(() =>
+            UrdfBackgroundControls.Build(controls, window, background, ConfigRoot, () =>
             {
                 PreviewBackground();
                 bool now3D = background.Presentation.BackgroundMode == UrdfBackgroundMode.Urdf3D;
                 if (now3D != was3D) { was3D = now3D; BuildPlacement(); }
-            }), () => view.CaptureCurrentFraming(), sceneSetup: true);
+            }, () => view.CaptureCurrentFraming(), sceneSetup: true);
             Button(backdrop, "Props / Prop Library…", () =>
             {
                 var presentation = background.Presentation;

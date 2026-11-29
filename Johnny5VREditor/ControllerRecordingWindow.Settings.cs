@@ -14,6 +14,7 @@ internal sealed class RecordingWindowSettings
     public bool Group { get; set; } = true;
     public bool RecordAudio { get; set; }
     public bool AutomaticallyConvertVoice { get; set; }
+    public ApplioVoiceSettings Applio { get; set; } = new();
     public string MicrophoneName { get; set; }
     public int MicrophoneOccurrence { get; set; }
     public string Duration { get; set; } = "60";
@@ -86,6 +87,7 @@ internal sealed partial class ControllerRecordingWindow
             _source.SelectedIndex = Math.Clamp(settings.Source, 0, VrEditorMode.Active ? 1 : 4);
             _overdub.IsChecked = settings.Overdub; _groupRecorded.IsChecked = settings.Group;
             _recordAudio.IsChecked = settings.RecordAudio; _duration.Text = settings.Duration ?? "60";
+            SetVoiceSettings(settings.Applio);
             _convertVoice.IsChecked = settings.AutomaticallyConvertVoice;
             if (double.IsFinite(settings.Smoothing)) _smooth.Value = Math.Clamp(settings.Smoothing, 0, 300);
             if (double.IsFinite(settings.Tolerance)) _tolerance.Value = Math.Clamp(settings.Tolerance, 0, 5);
@@ -106,7 +108,7 @@ internal sealed partial class ControllerRecordingWindow
             {
                 Source = _source.SelectedIndex, Overdub = _overdub.IsChecked == true, Group = GroupRecordedCommands,
                 RecordAudio = RecordAudio, Duration = _duration.Text, Smoothing = Smoothing, Tolerance = Tolerance,
-                AutomaticallyConvertVoice = AutomaticallyConvertVoice,
+                AutomaticallyConvertVoice = AutomaticallyConvertVoice, Applio = VoiceSettings,
                 ShowChildren = _childPanels.Any(p => p.Visibility == Visibility.Visible),
                 MicrophoneName = _preferredMicrophone, MicrophoneOccurrence = _preferredMicrophoneOccurrence,
                 Controls = _controls.Where(p => p.Value.IsChecked == true).Select(p => p.Key.ToString()).ToList(),

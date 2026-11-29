@@ -8,9 +8,9 @@ same-user named pipe), following `AnimationEditor_API_For_AI.md`.
 
 ## Setup (once)
 
-1. In the editor, check **Config > Enable Codex Connection**.
+1. In the editor, check **File > Enable Codex Connection**.
 2. Run `Setup-Johnny5-MCP.bat` in this folder. It:
-   - finds Python 3.10 or newer (the `py` launcher or `python`);
+   - finds Python 3.10 or newer (the `py` launcher, `python`, or Applio's Python);
    - creates a private environment in `.venv` and installs the MCP SDK;
    - registers the server with Claude Code for all your projects.
 3. In Claude Code, run `/mcp`: **johnny5-editor** should show as connected.
@@ -75,7 +75,7 @@ say so rather than work around it.
 ## Troubleshooting
 
 - **"No Animation Editor with its API enabled was found"**: open the editor and
-  check Config > Enable Codex Connection.
+  check File > Enable Codex Connection.
 - **"Several editors are running"**: ask Claude to list editors and pick one.
 - **"Read the editor first"** or **"the editor changed since you last read it"**:
   expected after you edit in the editor yourself; Claude re-reads and carries on.

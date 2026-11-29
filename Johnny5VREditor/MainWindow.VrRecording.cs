@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows.Threading;
 using Johnny5.VrBridge;
 namespace ServoAnimator;
@@ -19,11 +19,12 @@ public partial class MainWindow
         if(!ReferenceEquals(_doc,_vrRecordingDocument)||CurrentSequenceFingerprint()!=_vrRecordingFingerprint)
             throw new InvalidOperationException("The sequence changed after recording. Discard this draft and record again.");
         _vrReplayToken=Guid.NewGuid().ToString("N");_vrReplayReturn=_cursorTime;_vrReplayGeneration=_apiEditGeneration;
-        _vrReplayCommands=MergeVrRecordedTake(_doc.Commands);
+        _vrReplayCommands=MergeVrRecordedTake(_doc.Commands, out var audio);
         _vrReplayOriginalRate=PlaybackSpeedSlider.Value;PlaybackSpeedSlider.Value=1;
         _vrRecordingMessage="Replaying draft with sequence audio. The timeline is unchanged.";
         try
         {
+            if (audio != null) RefreshAudioClips(_vrReplayCommands);
             StartPlaybackAt(_vrRecordingStart);
             if(!IsRunning)throw new InvalidOperationException("Draft playback could not start.");
         }
@@ -34,6 +35,7 @@ public partial class MainWindow
         if(_vrReplayCommands==null)return;
         _vrReplayCommands=null;
         if(IsRunning)PausePlayback();
+        if (_vrBodyAudioPath != null) RefreshAudioClips();
         PlaybackSpeedSlider.Value=_vrReplayOriginalRate;
         RebuildSplineData();
         if(ReferenceEquals(_doc,_vrRecordingDocument))SetCursor(_vrReplayReturn);
@@ -52,6 +54,7 @@ public partial class MainWindow
     private bool VrRecordingOwns(ServoNames servo)=>_vrRecording&&VrRecordingSelection.Owns(_vrRecordingTracks,servo.ToString());
     private void ApplyVrRecordingRequest(VrRecordingRequest request)
     {
+        if(_vrBufferedLease!=null)throw new InvalidOperationException("Player recording is active. Stop and transfer the take before editing.");
         if(!Guid.TryParse(request.Id,out _)||!Enum.IsDefined(request.Action)||(request.Tracks&~VrRecordingTracks.All)!=0)throw new InvalidOperationException("Invalid recording request.");
         if(_vrRecordingReceipts.Contains(request.Id))return;
         if(request.Token!=VrPoseToken()&&!(request.Action==VrRecordingAction.Stop&&_vrRecording&&request.Token==_vrRecordingStartRequestToken))throw new InvalidOperationException("Timeline changed. Review the current sequence/cursor before recording.");
@@ -71,10 +74,12 @@ public partial class MainWindow
             _vrRecordingStartRequestToken=request.Token;_vrRecordingToken=Guid.NewGuid().ToString("N");_vrRecording=true;_lastVrMotionTime=0;
             try
             {
+                BeginVrBodyAudio();
                 StartPlaybackAt(start);
                 if(!IsRunning)throw new InvalidOperationException("Sequence playback could not start.");
                 _vrRecordingLastFrame=Stopwatch.GetTimestamp();
-                _vrRecordingMessage="● Recording at 1× · "+request.Tracks+" · B: stop and review";
+                _vrRecordingMessage="● Recording at 1× · "+request.Tracks+
+                    (_vrBodyAudioPath != null ? " · Microphone on" : "")+" · B: stop and review";
                 _vrRecordingWatch??=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
                 _vrRecordingWatch.Tick-=VrRecordingWatchTick;_vrRecordingWatch.Tick+=VrRecordingWatchTick;_vrRecordingWatch.Start();
             }
@@ -94,12 +99,27 @@ public partial class MainWindow
                 if(!VrHasTake)throw new InvalidOperationException("No recorded take to keep.");
                 if(!VrPoseAllowed)throw new InvalidOperationException("Pause playback and close dialogs before keeping a take.");
                 if(!ReferenceEquals(_doc,_vrRecordingDocument)||CurrentSequenceFingerprint()!=_vrRecordingFingerprint)throw new InvalidOperationException("The sequence changed after recording. Discard this take and record against the current sequence.");
-                var merged=MergeVrRecordedTake(_doc.Commands);
+                var merged=MergeVrRecordedTake(_doc.Commands, out var audio);
                 PushUndo("Record VR body performance");_doc.Commands=merged;
                 if(!RefreshAfterEdit())throw new InvalidOperationException("Take could not be kept; the previous timeline was restored.");
-                _vrRecordingMessage=$"Kept {_vrRecordedCommands.Count:N0} motion samples at {_vrRecordingStart:F3}–{_vrRecordingEnd:F3} s. One Undo restores the timeline. Save the sequence to keep it on disk.";
+                string audioPath = _vrBodyAudioPath;
+                var settings = _vrBodyAudioSettings;
+                string applio = _vrBodyApplioFolder;
+                bool keptAudio = audio != null && _doc.Commands.Contains(audio);
+                _vrBodyAudioPath = null;
+                _vrBodyAudioSettings = null;
+                _vrBodyApplioFolder = null;
+                _vrRecordingMessage=$"Kept {_vrRecordedCommands.Count:N0} motion samples at {_vrRecordingStart:F3}–{_vrRecordingEnd:F3} s."+
+                    (keptAudio ? " Microphone audio added." : "")+" One Undo restores the take. Save the sequence to keep it on disk.";
+                if (keptAudio && settings?.ConvertOnKeep == true)
+                    _ = ConvertKeptRecordingVoiceAsync(_doc, audio, audioPath, ConfigRoot, applio, settings.Applio ?? new());
             }
-            else{if(IsRunning)PausePlayback();_vrRecordingMessage="Recorded take discarded; timeline unchanged.";}
+            else
+            {
+                if(IsRunning)PausePlayback();
+                DiscardVrBodyAudio();
+                _vrRecordingMessage="Recorded take discarded; timeline unchanged.";
+            }
             _vrRecordedCommands.Clear();_vrRecordedServos.Clear();SetCursor(_vrRecordingStart);
         }
         _vrPoseLastRequest=request.Id;_vrRecordingReceipts.Add(request.Id);ShowStatus(_vrRecordingMessage);
@@ -111,6 +131,7 @@ public partial class MainWindow
         if(!_vrRecording)return;
         string reason=null;
         if(!ReferenceEquals(_doc,_vrRecordingDocument)||CurrentSequenceFingerprint()!=_vrRecordingFingerprint)reason="Sequence changed.";
+        else if(_vrBodyMicrophone?.Error != null)reason="Microphone capture stopped.";
         else if(!IsRunning)reason="Playback stopped.";
         else if(!IsEnabled||OwnedWindows.Cast<System.Windows.Window>().Any(w=>w.IsVisible&&w!=_head))reason="Editor dialog opened.";
         else if(_cursorTime>=_vrRecordingLimit-.005)reason="End of recording range reached.";
@@ -126,7 +147,8 @@ public partial class MainWindow
         if(time<_vrRecordingEnd)return;
         if(_vrRecordedCommands.Count==0)Add(_vrRecordingStart);
         Add(time);_vrRecordingEnd=time;_vrRecordingLastFrame=Stopwatch.GetTimestamp();
-        _vrRecordingMessage=$"● Recording {time-_vrRecordingStart:F1} s · {_vrRecordedServos.Count} controls · B: stop and review";
+        _vrRecordingMessage=$"● Recording {time-_vrRecordingStart:F1} s · {_vrRecordedServos.Count} controls"+
+            (_vrBodyAudioPath != null ? " · Mic" : "")+" · B: stop and review";
         void Add(double at)
         {
             var commands=frame.Where(v=>v.Servo is not (ServoNames.NeckNodUp or ServoNames.NeckTiltRight)).Select(v=>new ServoCommand{Servo=v.Servo,NumericValue=(int)Math.Round(v.Value),OffsetSeconds=at,Speed=ServoSpeed.NoChange}).ToList();
@@ -141,13 +163,14 @@ public partial class MainWindow
     {
         if(!_vrRecording)return;
         _vrRecording=false;_vrRecordingWatch?.Stop();
+        string audioStatus = FinishVrBodyAudio();
         if(IsRunning)PausePlayback();PlaybackSpeedSlider.Value=_vrRecordingOriginalRate;
         _vrPoseTouched.Clear();ClearManualPoseOverrides();_vrPoseContext="";
-        _vrRecordingMessage=message+(VrHasTake?$" Take: {_vrRecordingStart:F3}–{_vrRecordingEnd:F3} s.":" No usable motion take.");
-        if(!VrHasTake){_vrRecordedCommands.Clear();_vrRecordedServos.Clear();}
+        _vrRecordingMessage=message+(VrHasTake?$" Take: {_vrRecordingStart:F3}–{_vrRecordingEnd:F3} s.":" No usable motion take.")+audioStatus;
+        if(!VrHasTake){_vrRecordedCommands.Clear();_vrRecordedServos.Clear();DiscardVrBodyAudio();}
         ShowStatus(_vrRecordingMessage);
     }
-    private List<ServoCommand> MergeVrRecordedTake(IEnumerable<ServoCommand> existing)
+    private List<ServoCommand> MergeVrRecordedTake(IEnumerable<ServoCommand> existing, out ServoCommand audio)
     {
         // Expand body gangs before replacing armed joints, preserving their unarmed partners.
         var source=VrEditorMode.Source??EmbeddedHeadView;var retained=new List<ServoCommand>();
@@ -166,7 +189,20 @@ public partial class MainWindow
             retained.AddRange(expanded.Where(c=>!_vrRecordedServos.Contains(c.Servo)).Select(c=>c.Clone()));
         }
         string group=Guid.NewGuid().ToString("N");
-        return retained.Concat(_vrRecordedCommands.Select(c=>{var copy=c.Clone();copy.GroupId=group;return copy;})).OrderBy(c=>c.OffsetSeconds).ToList();
+        var voice = audio = CreateVrBodyAudioCue(retained);
+        if (voice != null) retained.Add(voice);
+        foreach (var command in _vrRecordedCommands)
+        {
+            var copy = command.Clone();
+            copy.GroupId = group;
+            if (voice != null)
+            {
+                copy.AudioTakeId = voice.AudioTakeId;
+                copy.AudioSourceSeconds = Math.Max(0, copy.OffsetSeconds - voice.OffsetSeconds);
+            }
+            retained.Add(copy);
+        }
+        return retained.OrderBy(c => c.OffsetSeconds).ToList();
     }
 }
 public sealed partial class RobotHeadView

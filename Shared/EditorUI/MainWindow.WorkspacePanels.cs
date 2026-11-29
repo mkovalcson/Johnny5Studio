@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -47,19 +47,23 @@ public partial class MainWindow
         foreach (var track in _namedGroupTracks) track.InvalidateVisual();
     }
 
-    private Window WorkspaceWindow(string title, double width, double height, UIElement content)
+    private Window WorkspaceWindow(string title, double width, double height, UIElement content, bool showHeader = true)
     {
         var window = new Window { Title = title, Owner = this, Width = width, Height = height,
             MinWidth = 280, MinHeight = 160, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         window.SetResourceReference(Window.BackgroundProperty, "PanelBackground");
         window.SetResourceReference(Window.ForegroundProperty, "PrimaryText");
         var dock = new DockPanel();
-        var header = new DockPanel { Margin = new Thickness(6) };
-        var close = new Button { Content = "Dock back", Padding = new Thickness(10, 4, 10, 4) };
-        close.Click += (_, _) => window.Close();
-        DockPanel.SetDock(close, Dock.Right); header.Children.Add(close);
-        header.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
-        DockPanel.SetDock(header, Dock.Top); dock.Children.Add(header); dock.Children.Add(content);
+        if (showHeader)
+        {
+            var header = new DockPanel { Margin = new Thickness(6) };
+            var close = new Button { Content = "Dock back", Padding = new Thickness(10, 4, 10, 4) };
+            close.Click += (_, _) => window.Close();
+            DockPanel.SetDock(close, Dock.Right); header.Children.Add(close);
+            header.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
+            DockPanel.SetDock(header, Dock.Top); dock.Children.Add(header);
+        }
+        dock.Children.Add(content);
         window.Content = dock;
         return window;
     }
@@ -69,11 +73,13 @@ public partial class MainWindow
         if (_controlFloat != null) { _controlFloat.Close(); return; }
         var host = (Grid)CommandsAtPointContent.Parent;
         host.Children.Remove(CommandsAtPointContent);
-        _controlFloat = WorkspaceWindow("Control View", Math.Max(560, CommandsAtPointPanel.ActualWidth), 400, CommandsAtPointContent);
+        _controlFloat = WorkspaceWindow("Control View", Math.Max(560, CommandsAtPointPanel.ActualWidth), 400, CommandsAtPointContent, showHeader: false);
+        ControlViewDockButton.Content = "Dock Control View";
         _controlFloat.Closed += (_, _) =>
         {
             ((DockPanel)CommandsAtPointContent.Parent).Children.Remove(CommandsAtPointContent);
             host.Children.Insert(0, CommandsAtPointContent); _controlFloat = null;
+            ControlViewDockButton.Content = "Undock Control View";
             if (!_closingWorkspace) { RefreshActiveControllerMapping(); UpdateVacatedWorkspace(); }
         };
         _controlFloat.Show(); RefreshActiveControllerMapping(); UpdateVacatedWorkspace();
@@ -297,7 +303,7 @@ public partial class MainWindow
         _namedGroupTracks.Clear(); NamedGroupTimelineRows.Children.Clear();
 
         RefreshGroupManager();
-        foreach (string id in _doc.CommandGroupTimelines.Where(id => _doc.Commands.Any(c => c.GroupId == id)).OrderBy(id => _doc.CommandGroupNumbers[id]))
+        foreach (string id in _doc.CommandGroupTimelines.Where(id => _doc.Commands.Any(c => c.GroupId == id && InspectIncludes(c))).OrderBy(id => _doc.CommandGroupNumbers[id]))
         {
             var row = new DockPanel { Height = 82, LastChildFill = true };
             var label = new DockPanel { Height = 28, Margin = new Thickness(4, 1, 4, 1) };
@@ -305,13 +311,13 @@ public partial class MainWindow
             hide.Click += (_, _) => SetGroupTimeline(id, false); DockPanel.SetDock(hide, Dock.Right); label.Children.Add(hide);
             var caption = new Button { Content = GroupDisplayName(id), HorizontalContentAlignment = HorizontalAlignment.Left, FontWeight = FontWeights.SemiBold, Padding = new Thickness(2), ToolTip = "Select this group; right-click its timeline for group actions" };
             caption.Click += (_, _) => SelectNamedGroup(id, AddGroupToSelection); label.Children.Add(caption); DockPanel.SetDock(label, Dock.Top); row.Children.Add(label);
-            var commands = _doc.Commands.Where(c => c.GroupId == id).ToArray();
+            var commands = _doc.Commands.Where(c => c.GroupId == id && InspectIncludes(c)).ToArray();
             var track = new NamedGroupTrack(Waveform, commands, () => _cursorTime, _doc.HiddenCommandGroups.Contains(id))
             {
                 SelectedGroupName = () => commands.Any(_selectedTimelineCommands.Contains) ? GroupDisplayName(id) : null,
                 IsEditingGroup = () => _editingCommandGroup == id,
                 IsCommandSelected = _selectedTimelineCommands.Contains,
-                PreviewOffset = command => (Waveform.MarkerMoveAnchor.HasValue ? _previewDragCommands : _selectedTimelineCommands).Contains(command)
+                PreviewOffset = command => (Waveform.IsMarkerMovePreviewActive ? _previewDragCommands : _selectedTimelineCommands).Contains(command)
                     ? Waveform.SelectedMarkerMoveOffset : 0,
                 SelectCommandList = (time, toggle) => SelectGroupCommandList(id, time, toggle),
                 EditCommandList = time => { SetCursor(time); EditCommandsAtCursor(groupScope: id); },

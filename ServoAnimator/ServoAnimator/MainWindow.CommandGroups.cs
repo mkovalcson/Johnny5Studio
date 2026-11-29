@@ -228,6 +228,7 @@ namespace ServoAnimator
                 {
                     var commands = SelectedGroupCommands().Where(c => c.Servo == control.Servo && c.Control == control.Control &&
                         SplineBreakOperations.SupportsSpline(c) && !c.Disable && SplineServosEnabled().Contains(c.Servo)).ToArray();
+                    control.Inspected = IsInspected(control.Servo, control.Control);
                     control.CanSetBreaks = commands.Length > 0;
                     control.CanClearBreaks = commands.Any(c => c.BreakSpline);
                     CommandsAtPointList.Items.Add(control);

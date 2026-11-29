@@ -4,10 +4,6 @@ Desktop/ contains development history, design notes, measurements, and workflow 
 
 Open **Help → VR Guides** in J5 Studio Desktop or VR Editor for the searchable user guides. The shared topics live in `Shared/UserHelp`. The notes below cover implementation history.
 
-[Changelog](../CHANGELOG.md) tracks implemented changes for the next release.
-
-[Prioritized usability review](Usability-Review-2026-11-18.md) records open behavior mismatches and follow-up suggestions.
-
 ## Start here: VR Player, VR Editor and body work (November 2026)
 
 Each document says what changed and why, the files involved, the checks that cover it, and
@@ -42,6 +38,11 @@ Sequence editing (Desktop and VR Editor):
 - `Body-Collision-Warnings.md`: collision warnings now cover the arms against the head, each
   other, the torso (including the shoulder laser), the waist and the tracks on the full-body
   model, sampled from the URDF's own meshes (no collision meshes needed).
+
+Scenery:
+- `Matrix-Construct-Detailed-Chairs.md`: the Matrix Construct room with detailed tufted wingback
+  chairs and a 1950s console television (`MatrixConstruct_detailed.urdf`), built from procedural
+  models; the original backdrop is unchanged.
 
 Plans: `Future-Features-List.md`.
 

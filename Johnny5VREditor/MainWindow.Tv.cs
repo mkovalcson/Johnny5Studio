@@ -63,7 +63,7 @@ public partial class MainWindow
             {
                 var front = new TvFrontCommand { Seconds = request.Seconds ?? 3, Fill = request.Fill ?? .85, Screen = string.IsNullOrWhiteSpace(request.Screen) ? TvFrontCommand.DefaultScreen : request.Screen };
                 front.Validate();
-                if (!view.HasTvScreen(front.Screen)) throw new InvalidOperationException("The current backdrop has no TV screen link '" + front.Screen + "'. Load a 3D URDF backdrop with a TV first.");
+                if (!view.HasTvScreen(front.Screen)) throw new InvalidOperationException("Neither the current backdrop nor its props have a TV screen link '" + front.Screen + "'. Load a 3D URDF backdrop with a TV, or place a prop with a screen such as the Mobile Whiteboard (whiteboard_screen_link).");
                 command = new ServoCommand { Servo = ServoNames.TvFront, TextValue = front.ToJson(), Reason = "URDF TV Front" };
                 end += front.Seconds; break;
             }

@@ -110,12 +110,11 @@ namespace ServoAnimator
         private readonly Viewport3D _viewport = new();
         private readonly PerspectiveCamera _camera = new();
         private readonly TextBlock _status = new();
-        private readonly TextBlock _fps = new() { Text = "fps: 0", Width = 92,
-            ToolTip = "WPF render-callback rate over the last second. Counts each render timestamp once, including when the model is still. This is an estimate, not a measurement of completed GPU frames." };
+        private readonly TextBlock _fps = new() { Text = "fps: idle", Width = 92,
+            ToolTip = "URDF frame update rate over the last second." };
         private bool _fpsSubscribed;
         private readonly System.Diagnostics.Stopwatch _fpsClock = new();
-        private readonly System.Windows.Threading.DispatcherTimer _fpsTimer = new(System.Windows.Threading.DispatcherPriority.Background)
-        { Interval = TimeSpan.FromMilliseconds(500) };
+        private double _nextFpsRefresh;
         private readonly RenderFrameRateCounter _fpsCounter = new();
         private int _displayedFps;
         private readonly StackPanel _bottomControls = new();
@@ -449,26 +448,37 @@ namespace ServoAnimator
             MouseLeftButtonUp += OnMouseLeftButtonUp;
             MouseMove += OnMouseMove;
             MouseWheel += OnMouseWheel;
-            LostMouseCapture += (_, _) => _orbiting = false;
+            LostMouseCapture += (_, _) => EndCameraOrbit();
 
             // Recalculate camera framing whenever the available viewport changes
             // so the neck base remains 35 pixels above its bottom edge.
-            SizeChanged += (_, _) => { UpdateCamera(); UpdatePoseOverlayLayout(); };
+            SizeChanged += (_, _) => { UpdateCamera(); UpdatePoseOverlayLayout(); RequestSceneFrame(this, EventArgs.Empty); };
+            _camera.Changed += RequestSceneFrame;
 
             ResetCamera();
-            if (!deferModelLoad) LoadUrdf();
-            Loaded += (_, _) =>
+            StartupRobotPending = !deferModelLoad && _deferConstructionLoad;
+            if (!deferModelLoad && !StartupRobotPending) LoadUrdf();
+            if (StartupRobotPending) _status.Text = "Loading robot…";
+            Loaded += async (_, _) =>
             {
                 if(VrEditorMode.Active)VrEditorMode.Register(this);
                 UpdateCamera();
                 UpdatePoseOverlayLayout();
-                CaptureOpeningCameraIfNeeded();
+                if (!StartupRobotPending) CaptureOpeningCameraIfNeeded();
                 UrdfRenderLoop.Current.AddMotion(RenderTreadFrame);
                 UpdateFpsSubscription();
+                await LoadStartupPreviewAsync();
             };
             IsVisibleChanged += (_, _) => UpdateFpsSubscription();
             Unloaded += (_, _) => { VrEditorMode.Views.Remove(this);StopFpsCounter(); UrdfRenderLoop.Current.RemoveMotion(RenderTreadFrame); };
             if(VrEditorMode.Active){_viewport.Visibility=Visibility.Collapsed;_status.Text="3D output is displayed in VR";}
+        }
+
+        private void RequestSceneFrame(object sender, EventArgs e)
+        {
+            var loop = UrdfRenderLoop.Current;
+            // Changes made by the ordered frame phases are drawn in that same cycle.
+            if (IsLoaded && IsVisible && !loop.IsAdvancing) RequestSettledPreviewFrame();
         }
 
         private void UpdateFpsSubscription()
@@ -476,34 +486,40 @@ namespace ServoAnimator
             if (!IsLoaded || !IsVisible) { StopFpsCounter(); return; }
             if (_fpsSubscribed) return;
             _fpsSubscribed = true;
-            _fpsCounter.Reset();
-            _fpsClock.Restart();
-            _fpsTimer.Tick += RefreshFps;
-            _fpsTimer.Start();
-            CompositionTarget.Rendering += MeasureFps;
+            UrdfRenderLoop.Current.Idle += ResetIdleFrameState;
+            UrdfRenderLoop.Current.AddRender(MeasureFps);
         }
 
         private void StopFpsCounter()
         {
-            if (_fpsSubscribed) CompositionTarget.Rendering -= MeasureFps;
-            _fpsSubscribed = false; _fpsCounter.Reset();
-            _fpsTimer.Stop(); _fpsTimer.Tick -= RefreshFps; _fpsClock.Reset();
-            if (_displayedFps != 0) { _displayedFps = 0; _fps.Text = "fps: 0"; }
+            if (_fpsSubscribed)
+            {
+                UrdfRenderLoop.Current.Idle -= ResetIdleFrameState;
+                UrdfRenderLoop.Current.RemoveRender(MeasureFps);
+            }
+            _fpsSubscribed = false;
+            ResetIdleFrameState();
         }
 
-        private void MeasureFps(object sender, EventArgs e)
+        private void ResetIdleFrameState()
         {
-            // Observe WPF's cadence independently of which animation callback
-            // ran first, whether a joint moved, or whether only the camera moved.
-            if (e is RenderingEventArgs frame)
-                _fpsCounter.Record(frame.RenderingTime, _fpsClock.Elapsed.TotalSeconds);
+            _motionLastFrame = _casterLastFrame = _backgroundLastTimestamp = null;
+            _backgroundCadence?.Reset();
+            _fpsCounter.Reset();
+            _fpsClock.Reset();
+            _nextFpsRefresh = 0;
+            _displayedFps = 0;
+            _fps.Text = "fps: idle";
         }
 
-        private void RefreshFps(object sender, EventArgs e)
+        private void MeasureFps(TimeSpan frameTime)
         {
-            int rate = _fpsCounter.Read(_fpsClock.Elapsed.TotalSeconds);
-            // Avoid string allocations and text/layout invalidations for an
-            // unchanged reading. The background timer never advances the model.
+            if (!_fpsClock.IsRunning) _fpsClock.Start();
+            double elapsed = _fpsClock.Elapsed.TotalSeconds;
+            _fpsCounter.Record(frameTime, elapsed);
+            if (elapsed < _nextFpsRefresh) return;
+            _nextFpsRefresh = elapsed + .5;
+            int rate = _fpsCounter.Read(elapsed);
             if (rate == _displayedFps) return;
             _displayedFps = rate;
             _fps.Text = "fps: " + rate.ToString(CultureInfo.InvariantCulture);
@@ -2455,18 +2471,28 @@ namespace ServoAnimator
 
         #endregion
 
-        private void LoadUrdf(string selectedPath = null, UrdfScene preparedScene = null, UrdfFraming selectedFrame = null)
+        private void LoadUrdf(string selectedPath = null, UrdfScene preparedScene = null, UrdfFraming selectedFrame = null, bool startup = false)
         {
+            if (!startup) CancelStartupPreview();
             try
             {
-                var modelSettings = selectedPath == null ? UrdfModelSettings.Load(FolderSettings.Load()?.ConfigFolderOrDefault ?? AppContext.BaseDirectory) : null;
+                string configRoot = FolderSettings.Load()?.ConfigFolderOrDefault ?? AppContext.BaseDirectory;
+                var modelSettings = selectedPath == null ? UrdfModelSettings.Load(configRoot) : null;
                 string path = selectedPath ?? modelSettings.SelectedFile;
                 var scene = preparedScene ?? UrdfScene.Load(path);
+                if (!string.Equals(LoadedModelFile, path, StringComparison.OrdinalIgnoreCase))
+                    _urdfConfiguration = ConfigurationStore.LoadUrdf(configRoot, path);
                 LoadedModelFile = path;
                 _startupFraming = null;
                 if (selectedFrame != null) ApplyFraming(selectedFrame);
                 else if (modelSettings != null && modelSettings.Framing.TryGetValue(path, out var frame))
                 { ApplyFraming(frame); _startupFraming = frame; }
+                if (!ReferenceEquals(_scene, scene))
+                {
+                    // A replaced model must not keep its weathering job or GPU mirror alive.
+                    _scene?.DeferWeatheringPreparation();
+                    _dx11?.Mirror.Synchronize(null);
+                }
                 _scene = scene;
                 _casterPendingForward = _casterPendingTurn = 0;
                 _casterAngle = _casterTarget = 0; _casterTimelineOwned = false; _casterLastFrame = null;
@@ -2475,7 +2501,11 @@ namespace ServoAnimator
                 _viewport.Children.Clear();
                 InvalidatePoseCaches();
                 var root = new Model3DGroup();
+                if (_sceneLightingRoot != null) _sceneLightingRoot.Changed -= RequestSceneFrame;
                 _sceneLightingRoot = root;
+                // Freezable changes propagate from transforms, lights and materials to the scene root.
+                root.Changed += RequestSceneFrame;
+                RequestSceneFrame(this, EventArgs.Empty);
                 root.Children.Add(new AmbientLight(Color.FromRgb(92, 96, 108)));
                 root.Children.Add(new DirectionalLight(Color.FromRgb(235, 240, 255), new Vector3D(-1.0, 0.4, -0.5)));
                 root.Children.Add(new DirectionalLight(Color.FromRgb(125, 145, 175), new Vector3D(0.6, -0.8, -0.2)));
@@ -2508,7 +2538,11 @@ namespace ServoAnimator
                 _presentationModel = new Model3DGroup();
                 var presentationBounds = _scene.RootModel.Bounds;
                 _vrRestBounds=presentationBounds;
-                _stageRobotAnchor = presentationBounds.IsEmpty ? new Point3D() : new Point3D(presentationBounds.X + presentationBounds.SizeX / 2, presentationBounds.Y + presentationBounds.SizeY / 2, presentationBounds.Z);
+                // Nested, rotated model bounds can extend below the rendered treads.
+                double floor = _scene.RestTrackFloor ?? (presentationBounds.IsEmpty ? 0 : presentationBounds.Z);
+                _stageRobotAnchor = presentationBounds.IsEmpty
+                    ? new Point3D(0, 0, floor)
+                    : new Point3D(presentationBounds.X + presentationBounds.SizeX / 2, presentationBounds.Y + presentationBounds.SizeY / 2, floor);
                 _modelRotateCenter = presentationBounds.IsEmpty ? NeckBaseScreenAnchor : new Point3D(
                     presentationBounds.X + presentationBounds.SizeX,
                     presentationBounds.Y + presentationBounds.SizeY / 2,
@@ -2516,7 +2550,8 @@ namespace ServoAnimator
                 _presentationModel.Children.Add(_scene.RootModel);
                 UpdateModelPresentationTransform();
                 root.Children.Add(_presentationModel);
-                _viewport.Children.Add(new ModelVisual3D { Content = root });
+                _wpfSceneVisual=new ModelVisual3D { Content = root };
+                _viewport.Children.Add(_wpfSceneVisual);
                 _presentationSignature = null;
                 ApplyPresentation();
                 _status.Text = "URDF 3-D head\nDrag to orbit\nMouse wheel to zoom\nDouble-click to reset";
@@ -3480,17 +3515,18 @@ namespace ServoAnimator
 
             if (e.ClickCount >= 2)
             {
+                KeepDx11AwakeForInteraction();
                 ResetCamera();
                 return;
             }
-            _orbiting = true;
             _lastMouse = e.GetPosition(this);
-            CaptureMouse();
+            _orbiting = CaptureMouse();
+            if (_orbiting) KeepDx11AwakeForInteraction();
         }
 
         private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
-            _orbiting = false;
+            EndCameraOrbit();
             ReleaseMouseCapture();
         }
 
@@ -3504,6 +3540,7 @@ namespace ServoAnimator
             _lastMouse = p;
             _cameraYaw -= d.X * .008;
             _cameraPitch = Math.Clamp(_cameraPitch + d.Y * .006, -75 * Deg, 75 * Deg);
+            KeepDx11AwakeForInteraction();
             UpdateCamera();
             CameraInteracted?.Invoke(this);
         }
@@ -3511,6 +3548,7 @@ namespace ServoAnimator
         private void OnMouseWheel(object sender, MouseWheelEventArgs e)
         {
             if (_bottomControls.IsMouseOver || _status.IsMouseOver || _verticalResizeHandle.IsMouseOver) return;
+            KeepDx11AwakeForInteraction();
             ZoomAtPointer(e.GetPosition(_viewport), e.Delta);
             e.Handled = true;
         }
@@ -3759,7 +3797,7 @@ namespace ServoAnimator
         private void UpdateCamera()
         {
             UpdateBackdropCameraProjection();
-            Point3D cameraTarget = OffsetCameraTarget(CalculateAnchoredCameraTarget());
+            Point3D cameraTarget = _propEditorCameraTarget ?? OffsetCameraTarget(CalculateAnchoredCameraTarget());
             double distance = _cameraDistance, yaw = _cameraYaw;
             AdjustStageCamera(ref cameraTarget, ref distance, ref yaw);
             double cp = Math.Cos(_cameraPitch);
@@ -3767,12 +3805,13 @@ namespace ServoAnimator
                 cameraTarget.X + distance * cp * Math.Cos(yaw),
                 cameraTarget.Y + distance * cp * Math.Sin(yaw),
                 cameraTarget.Z + distance * Math.Sin(_cameraPitch));
-            ApplyShotCamera(ref position, ref cameraTarget);
             ApplyTvCamera(ref position, ref cameraTarget);
             _camera.Position = position;
             _camera.LookDirection = cameraTarget - position;
             _camera.UpDirection = new Vector3D(0, 0, 1);
-            _camera.NearPlaneDistance = .01;
+            // The near plane follows the camera's distance: a fixed 1 cm wastes the depth buffer's precision, so
+            // layers a few millimetres apart on scenery 10 m away (the console TV's mask and screen) flicker.
+            _camera.NearPlaneDistance = Math.Clamp((cameraTarget - position).Length * .02, .01, .25);
             _camera.FarPlaneDistance = _stage == null ? 20 : 5000;
             if (_adjustingPointerZoom) return;
             UpdatePoseOverlayLayout();
@@ -3882,21 +3921,29 @@ namespace ServoAnimator
                 _baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? AppContext.BaseDirectory
             };
             if (optimizeExterior) scene._exteriorMeshes = UrdfExteriorMeshes.Load(path);
-            scene._handCenterLimits = (string)robot.Element("johnny5_hand_closure")?.Attribute("version") == "1";
-            scene.ReadMaterials(robot);
-            scene.ReadLinks(robot);
-            scene.ReadJoints(robot);
-            scene.BuildTree(robot);
-            scene.InitializeNeckLinkage(robot);
-            scene.InitializeLipLighting();
-            scene.InitializeSideMouthLighting();
-            scene.InitializeNeoPixelLighting();
-            scene.InitializeTreads();
-            scene.InitializeCaster();
-            scene.InitializeLaser();
-            scene.InitializeTipToe(path);
-            scene.CaptureCleanWeatheringSurfaces();
+            scene.InitializeScene(robot, path, deferTreads: false);
             return scene;
+        }
+
+        private void InitializeScene(XElement robot, string path, bool deferTreads)
+        {
+            _surfaceNormalCache = new SurfaceNormalCache(path, "editor");
+            _handCenterLimits = (string)robot.Element("johnny5_hand_closure")?.Attribute("version") == "1";
+            ReadMaterials(robot);
+            ReadLinks(robot);
+            ReadJoints(robot);
+            BuildTree(robot);
+            InitializeNeckLinkage(robot);
+            InitializePlanarActuators(robot);
+            InitializeLipLighting();
+            InitializeSideMouthLighting();
+            InitializeNeoPixelLighting();
+            InitializeTreads(deferTreads);
+            InitializeCaster();
+            InitializeLaser();
+            InitializeTipToe(path);
+            CaptureCleanWeatheringSurfaces();
+            InitializeFlexibleBellows(robot);
         }
 
         public void SetJoint(string name, double position)
@@ -3908,6 +3955,8 @@ namespace ServoAnimator
                 joint.SetPosition(position);
                 if (_mimicFollowers.ContainsKey(name)) ApplyMimicFollowers(name, new HashSet<string>(StringComparer.Ordinal));
                 if (name == "NeckLift") UpdateNeckLinkage();
+                UpdatePlanarActuators(name);
+                UpdateFlexibleBellows(name);
             }
         }
         public bool SetLimitedJoint(string name, double position)
@@ -3923,12 +3972,16 @@ namespace ServoAnimator
             if (name == TipToeJoint) return SetTipToe(position);
             if (TrySetHandJoint(name, position, out bool handChanged)) return handChanged;
             if (!_joints.TryGetValue(name, out var joint) || !double.IsFinite(position)) return false;
+            if (_shoulderLaser is { } laser && name == laser.ChestJoint)
+                position = Math.Clamp(position, joint.LowerLimit, laser.ChestStop);
             if (name is "ShoulderHugLeft" or "ShoulderHugRight")
                 position = Math.Clamp(position, joint.LowerLimit, joint.UpperLimit);
             if (Math.Abs(joint.Position - position) < 1e-10) return false;
             joint.SetPosition(position);
             ApplyMimicFollowers(name, new HashSet<string>(StringComparer.Ordinal), clampToLimits: false);
             if (name == "NeckLift") UpdateNeckLinkage();
+            UpdatePlanarActuators(name);
+            UpdateFlexibleBellows(name);
             return true;
         }
         private void ApplyMimicFollowers(string source, HashSet<string> visited, bool clampToLimits = true)
@@ -4865,6 +4918,8 @@ namespace ServoAnimator
                 if (_links.TryGetValue(kv.Key, out var link))
                     link.Transform = new MatrixTransform3D(kv.Value);
             UpdateNeckLinkage();
+            UpdatePlanarActuators();
+            UpdateFlexibleBellows();
         }
 
         /// <summary>
@@ -5056,16 +5111,17 @@ namespace ServoAnimator
             var geometry = visual.Element("geometry");
             if (geometry == null) return null;
 
-            string meshSource = geometry.Element("mesh")?.Attribute("filename")?.Value;
-            MeshGeometry3D mesh = CreateGeometry(geometry, PrimitiveMeshes.IsRoundedHeadSurface(meshSource));
+            MeshGeometry3D mesh = CreateGeometry(geometry);
             if (mesh == null) return null;
             if (visual.Attribute("name")?.Value == LcdVisualName) return CreateLcdVisual(mesh, visual);
 
             string materialName = visual.Element("material")?.Attribute("name")?.Value ?? "";
             if (materialName == "iris_clear_lens")
                 mesh = PrimitiveMeshes.IrisLens(PrimitiveMeshes.IrisLensRadius);
+            // A colour given inside the visual's own <material> (valid URDF, used by library props) wins over the default grey.
             if (!_materialBrushes.TryGetValue(materialName, out var brush))
-                brush = new SolidColorBrush(Color.FromRgb(170, 175, 185));
+                brush = visual.Element("material")?.Element("color")?.Attribute("rgba")?.Value is { } inline
+                    ? new SolidColorBrush(ParseColor(inline)) : new SolidColorBrush(Color.FromRgb(170, 175, 185));
 
             var materials = new MaterialGroup();
             materials.Children.Add(new DiffuseMaterial(brush));
@@ -5119,6 +5175,15 @@ namespace ServoAnimator
                 model.BackMaterial = null;
                 if (backMesh != null) openBack = new GeometryModel3D(backMesh, null)
                 { BackMaterial = materials, Transform = model.Transform };
+            }
+            // The iris and clear lens use generated geometry with authored normals.
+            if (UrdfBodySurfaceSmoothing.Includes(source) && !isClearEyeLens &&
+                !(visual.Attribute("name")?.Value?.EndsWith("_iris_disc", StringComparison.Ordinal) == true))
+            {
+                _curvedBodySurfaces.Add(model, mesh);
+                string scale = (string)geometry.Element("mesh").Attribute("scale") ?? "1 1 1";
+                TrackSurfaceNormalSource(mesh, ResolveMeshPath(source), scale);
+                if (openBack?.Geometry is MeshGeometry3D originalBack) _curvedBodySurfaces.Add(openBack, originalBack);
             }
             RegisterWeathering(model, visual, materialName);
             if (openBack != null) RegisterWeathering(openBack, visual, materialName);
@@ -5248,9 +5313,9 @@ namespace ServoAnimator
             return result.Count > 0 ? result : new[] { mesh.Bounds };
         }
 
-        private MeshGeometry3D CreateGeometry(XElement geometry, bool smoothCurvedSurface = false)
+        private MeshGeometry3D CreateGeometry(XElement geometry)
         {
-            string key = geometry.ToString(SaveOptions.DisableFormatting) + (smoothCurvedSurface ? "|smooth-curved" : "");
+            string key = geometry.ToString(SaveOptions.DisableFormatting);
             if (_geometryCache.TryGetValue(key, out var cached))
                 return cached;
 
@@ -5284,7 +5349,6 @@ namespace ServoAnimator
                 return null;
             }
 
-            if (smoothCurvedSurface) mesh = PrimitiveMeshes.SmoothSurfaceNormals(mesh);
             _geometryCache[key] = mesh;
             return mesh;
         }

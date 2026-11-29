@@ -1,3 +1,20 @@
+# Unreleased
+
+- Added CAD-derived front cradle plates to close both openings beside the treads, with clearance for TipToe and Waist Lean.
+- Aligned the domed caster covers with the upper A-frame hinge axis and verified clearance through TipToe.
+- Added a visible pinned swivel at the laser housing. The straight telescoping stages now meet a rod-end eye between the clevis ears.
+- Moved the domed caster covers rearward toward the A-frame hinge and verified clearance through TipToe.
+- Squared both upper arms and cuffs to the shoulder tube in neutral, aligned the elbow pivots, and updated the disassembly tracks.
+- Angled the rear chest bellows downward near the free end while retaining its mounting sleeve.
+- Extended the lower chest bellows to the blue torso trim and attached it to the lower torso so the gap stays covered during Chest Tilt, Waist Lean, and Waist Swivel.
+- Widened the flexible front chest bellows to cover the hinge and flange hardware from the front. Finished the microphone lift arms in silver and the MFRC antenna carriage in black.
+- Flexed the front chest bellows between the chest and waist flange anchors throughout Chest Tilt, finished the console surround in body silver, and closed the blue door center seam.
+- Reseated the rear domed cradle covers beside the A-frame and widened the top panels to cover the tread-side openings. Added relief on the track-facing side of the domed covers to retain TipToe clearance.
+- Added the MFRC servo and carriage from STEP. The visual lift stops at a calibrated 57 mm to clear the head shell.
+- Replaced straight microphone translation with CAD lift arms and pivot joints driven by the existing Microphone Raise/Lower control.
+- Widened the underside of the cradle toward the tracks, aligned both rear side covers parallel with the tracks, and restored the front half-cylinder covers.
+- Made the raised laser follow Chest Tilt with fixed support length. Lowering blends into the shoulder-aligned pose and engages the telescoping support.
+
 # v1.5.4 Editable URDF calibration extents
 
 - Minimum Extent and Maximum Extent in URDF Range Calibration are now editable numeric fields as well as sliders.

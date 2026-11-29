@@ -17,7 +17,6 @@ AnimationEditor_API_For_AI.md:
 Enable the editor side with File > Enable Codex Connection.
 """
 import base64, functools, json, os, re, sys, threading, time, uuid
-from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer, Image
@@ -713,10 +712,6 @@ def call_method(method: str, params: dict | None = None, pid: int | None = None)
 
 
 def main():
-    if sys.argv[1:] == ["--version"]:
-        stamp = Path(__file__).resolve().parents[1] / "ServoAnimator" / "Build" / "PROJECT_VERSION.json"
-        print(json.loads(stamp.read_text(encoding="utf-8-sig"))["version"])
-        return
     if os.name != "nt":
         print("Note: the Animation Editor API is a Windows named pipe; this server must run on the editor's PC.",
               file=sys.stderr)

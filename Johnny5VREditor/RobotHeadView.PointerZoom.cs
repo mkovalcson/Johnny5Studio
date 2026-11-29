@@ -66,7 +66,7 @@ public sealed partial class RobotHeadView
         double closest=double.PositiveInfinity;
         // The retained WPF scene is also the DX11 source. Ray-test that graph
         // directly, including when its Viewport3D is hidden by the DX11 surface.
-        foreach(Visual3D visual in _viewport.Children)
+        foreach(Visual3D visual in _wpfSceneVisual!=null ? new Visual3D[]{_wpfSceneVisual} : _viewport.Children.Cast<Visual3D>())
             VisualTreeHelper.HitTest(visual,null,result=>
             {
                 if(result is RayMeshGeometry3DHitTestResult hit&&

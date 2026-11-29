@@ -1,13 +1,13 @@
 {
   "name": "johnny5-animation-editor-streamdeck",
-  "version": "2.17.0",
+  "version": "1.0.3",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/stamp-release.mjs && node scripts/build.mjs",
+    "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
     "validate": "streamdeck validate com.johnny5.animationeditor.sdPlugin",
-    "pack": "node scripts/stamp-release.mjs && streamdeck pack com.johnny5.animationeditor.sdPlugin --output dist"
+    "pack": "streamdeck pack com.johnny5.animationeditor.sdPlugin --output dist"
   },
   "dependencies": {
     "ws": "^8.21.3"

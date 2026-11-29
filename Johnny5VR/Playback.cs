@@ -38,11 +38,15 @@ internal sealed class MotionTrack(string servo,string control,KeyPoint[] points,
 }
 internal sealed record PlaybackSequence(string File,string Name,double Duration,MotionTrack[] Tracks,AudioCue[] Audio,bool Loop,string Trigger,string[] Warnings)
 {
+    internal VrEnvironmentPoses? Environment {get;init;}
     internal string SceneReference {get;init;}="";
     internal IdleMood IdleMood {get;init;}
+    internal string RobotModelReference {get;init;}="";
+    internal string SceneryModelReference {get;init;}="";
+    internal string StartingSetup {get;init;}="";
     internal RgbCommand[] RgbCommands {get;init;}=[];
     internal EffectCue[] Effects {get;init;}=[];
-    internal (double Time,CameraShotCue Cue)[] CameraCues {get;init;}=[];
+    internal (double Time,ServoAnimator.UrdfPropCue Cue)[] PropCues {get;init;}=[];
     internal AudioCue? AudioAt(double time)=>Audio.LastOrDefault(a=>a.Start<=time&&a.Start+a.Length>time);
 }
 internal sealed record PlaybackShow(string Name,PlaybackSequence[] Sequences,string[] Warnings);
@@ -92,9 +96,8 @@ internal static class PlaybackLibrary
     {
         string path=LibraryJson.Resolve(config,file);
         using var source = ServoAnimator.SequenceSource.Load(path); var r = source.Root;
-        var warnings=new List<string>();var audio=new List<AudioCue>();var points=new Dictionary<(string Servo,string Control),List<KeyPoint>>();var rgb=new List<RgbCommand>();var effects=new List<EffectCue>();
+        var warnings=new List<string>();var audio=new List<AudioCue>();var points=new Dictionary<(string Servo,string Control),List<KeyPoint>>();var rgb=new List<RgbCommand>();var effects=new List<EffectCue>();var props=new List<(double Time,ServoAnimator.UrdfPropCue Cue)>();
         var splines=source.SplineServos.ToHashSet();
-        var shots=new List<(double Time,CameraShotCue Cue)>();
         double duration=source.DurationSeconds;bool scaled=source.ScaleValues;
         foreach(var c in source.Commands)
         {
@@ -105,14 +108,15 @@ internal static class PlaybackLibrary
                 if(!points.TryGetValue((servo,control),out var list))points[(servo,control)]=list=[];
                 list.Add(new(time,value,c.Flag("breakSpline")));
             }
-            else if(servo=="CameraShot"&&c.Text("value")!="Disable")
-            {
-                try { shots.Add((time,CameraShotCue.Read(c.Text("value")))); }
-                catch(Exception error) when(error is FormatException or JsonException)
-                { warnings.Add($"{Path.GetFileName(file)}: invalid camera shot at {time:0.###} s."); }
-            }
             else if(servo=="Play")AddAudio(c.Text("value"),time,c.Get("audioTrim"));
             else if(servo=="RGBCommand")rgb.Add(new(time,c.Text("value"),c.Text("value")=="Disable"));
+            else if(servo is "LcdShow" or "UrdfBeam" or "URDFBackground" or "LoadBackdrop")
+            {
+                string text=c.Text("value","{}");if(text=="Disable")continue;
+                effects.Add(new(servo,time,text));
+                if(servo=="LcdShow")_=LcdSettings.Read(text);
+                if(servo=="UrdfBeam")duration=Math.Max(duration,time+BeamSettings.Read(text).Seconds);
+            }
             else if(servo is "FallApart" or "FireLaser" or "HideLaser" or "ToolboxSwap"&&c.Text("value")!="Disable")
             {
                 string text=c.Text("value","{}");using var effect=JsonDocument.Parse(text);effects.Add(new(servo,time,text));
@@ -123,18 +127,20 @@ internal static class PlaybackLibrary
                 if(servo=="FallApart")
                 {
                     var settings=ViewerSettings.Load();settings.ConfigFolder=config;
-                    var resolved=Scene(config,r.Text("urdfBackgroundFile"),settings.Robot,settings.Backdrop);
+                    var resolved=Scene(config,r.Text("urdfBackgroundFile"),settings.Robot,settings.Backdrop,source.RobotModelReference,source.SceneryModelReference,r.Get("urdfSequenceSetup").ValueKind==JsonValueKind.Object?r.Get("urdfSequenceSetup").GetRawText():"");
                     var clip=BakedFallApart.Load(LibraryJson.Resolve(config,resolved.Robot));
                     if(clip!=null)duration=Math.Max(duration,time+clip.Duration/Math.Clamp(effect.RootElement.Number("speed",1),.1,10));
                     else warnings.Add("The selected robot has no baked disassembly clip.");
                 }
             }
+            else if(servo=="URDFProp"&&c.Text("value")!="Disable")
+            {
+                var command=ServoAnimator.UrdfPropCommand.Read(c.Text("value"));command.Validate(config);
+                props.AddRange(command.Props.Select(p=>(time,p)));
+                foreach(var cue in command.Props)duration=Math.Max(duration,time+cue.TransitionSeconds);
+            }
+            else if(TvPlayback.IsTvCommand(servo))effects.Add(new(servo,time,c.Text("value","{}")));
             else if(c.Text("value")!="Disable")warnings.Add($"{Path.GetFileName(file)}: {servo} effects are not supported by this VR player yet.");
-        }
-        if(shots.Count>0)
-        {
-            var lastShot=shots.OrderBy(s=>s.Time).Last();
-            duration=Math.Max(duration,lastShot.Time+lastShot.Cue.Seconds);
         }
         string primary=source.PrimaryAudio;
         // Primary is considered first. An inserted Play clip wins an equal-start tie.
@@ -156,36 +162,28 @@ internal static class PlaybackLibrary
             }
             catch(Exception ex) when(ex is IOException or ArgumentException or System.Runtime.InteropServices.COMException or InvalidDataException){throw new InvalidDataException("Cannot load audio '"+reference+"': "+ex.Message,ex);}
         }
-        return new(file,Path.GetFileNameWithoutExtension(file),Math.Max(.1,duration),points.Select(k=>new MotionTrack(k.Key.Servo,k.Key.Control,k.Value.GroupBy(p=>p.Time).Select(g=>g.Last()).OrderBy(p=>p.Time).ToArray(),splines.Contains(k.Key.Servo))).ToArray(),audio.OrderBy(c=>c.Start).ToArray(),loop,trigger,warnings.ToArray()){SceneReference=source.SceneReference,RgbCommands=rgb.ToArray(),Effects=effects.OrderBy(c=>c.Time).ToArray(),CameraCues=shots.OrderBy(c=>c.Time).ToArray()};
+        var baseline=Scene(config,source.SceneReference,"Models/Robots/Johnny5Mix/johnny5_head.urdf","Models/Scenery/MatrixConstruct/MatrixConstruct_backdrop.urdf",source.RobotModelReference,source.SceneryModelReference,r.Get("urdfSequenceSetup").ValueKind==JsonValueKind.Object?r.Get("urdfSequenceSetup").GetRawText():"");
+        return new(file,Path.GetFileNameWithoutExtension(file),Math.Max(.1,duration),points.Select(k=>new MotionTrack(k.Key.Servo,k.Key.Control,k.Value.GroupBy(p=>p.Time).Select(g=>g.Last()).OrderBy(p=>p.Time).ToArray(),splines.Contains(k.Key.Servo))).ToArray(),audio.OrderBy(c=>c.Start).ToArray(),loop,trigger,warnings.ToArray()){Environment=new VrEnvironmentPoses(config,baseline.Background,effects),StartingSetup=r.Get("urdfSequenceSetup").ValueKind==JsonValueKind.Object?r.Get("urdfSequenceSetup").GetRawText():"",SceneReference=source.SceneReference,RobotModelReference=source.RobotModelReference,SceneryModelReference=source.SceneryModelReference,RgbCommands=rgb.ToArray(),Effects=effects.OrderBy(c=>c.Time).ToArray(),PropCues=props.ToArray()};
     }
-    internal static (string Robot,string Backdrop,string[] Warnings,ServoAnimator.UrdfStageSettings? Stage) Scene(string config,string reference,string robot,string backdrop)
+    internal static (string Robot,string Backdrop,string[] Warnings,ServoAnimator.UrdfStageSettings? Stage,ServoAnimator.UrdfPresentationSettings Background,double EnvironmentTime) Scene(string config,string reference,string robot,string backdrop,string robotOverride="",string sceneryOverride="",string startingSetup="",EffectCue[]? environment=null,double cursor=0,bool useSaved=true)
     {
-        var warnings=new List<string>();
-        ServoAnimator.UrdfStageSettings? stage=null;
-        if (File.Exists(Path.Combine(config, "UrdfModelSettings.json")))
+        ServoAnimator.UrdfPresentationSettings background=new(){BackgroundMode=ServoAnimator.UrdfBackgroundMode.Urdf3D,Stage=new(){ModelFile=backdrop}};
+        if(useSaved&&File.Exists(Path.Combine(config,"UrdfModelSettings.json")))
         {
-            var models = ServoAnimator.UrdfModelSettings.Load(config);
-            robot = ServoAnimator.ConfigurationPaths.Reference(config, models.ModelFile);
-            if (reference == "") reference = models.ActiveSceneFile;
+            var models=ServoAnimator.UrdfModelSettings.Load(config);robot=ServoAnimator.ConfigurationPaths.Reference(config,models.ModelFile);
+            if(reference=="")reference=models.ActiveSceneFile;
         }
-        if (reference != "")
-        {
-            var scene = ServoAnimator.ConfigurationStore.ReadScene(config, reference);
-            if (!string.IsNullOrWhiteSpace(scene.RobotModelFile)) robot = scene.RobotModelFile;
-            var background = scene.Settings?.Background ?? throw new InvalidDataException("Saved scene has no Background settings: " + reference);
-            if (!string.IsNullOrWhiteSpace(background.Stage?.ModelFile)) backdrop = background.Stage.ModelFile;
-            if (background.BackgroundMode==ServoAnimator.UrdfBackgroundMode.Urdf3D) stage=background.Stage;
-            if (background.BackgroundMode is not (ServoAnimator.UrdfBackgroundMode.Studio or ServoAnimator.UrdfBackgroundMode.Urdf3D))
-                warnings.Add("The saved scene's 2D image/video background is not a VR environment; its 3D stage is used.");
-        }
-        else if (File.Exists(Path.Combine(config, "URDFconfig.json")))
-        {
-            var configuration = ServoAnimator.ConfigurationStore.LoadUrdf(config, LibraryJson.Resolve(config, robot));
-            if (!string.IsNullOrWhiteSpace(configuration.Presentation?.Stage?.ModelFile)) backdrop = configuration.Presentation.Stage.ModelFile;
-            if (configuration.Presentation?.BackgroundMode==ServoAnimator.UrdfBackgroundMode.Urdf3D) stage=configuration.Presentation.Stage;
-        }
-        return(robot.Replace('\\','/'),backdrop.Replace('\\','/'),warnings.ToArray(),stage);
+        if(useSaved&&reference!="")background=ServoAnimator.ConfigurationStore.ReadScene(config,reference).Settings?.Background??throw new InvalidDataException("Scene has no background: "+reference);
+        else if(useSaved&&File.Exists(ServoAnimator.ConfigurationStore.UrdfConfigPath(config,LibraryJson.Resolve(config,robot))))background=ServoAnimator.ConfigurationStore.LoadUrdf(config,LibraryJson.Resolve(config,robot)).Presentation??background;
+        if(useSaved&&!string.IsNullOrWhiteSpace(startingSetup))background=ServoAnimator.BackdropCommand.Read(startingSetup).Background;
+        background=ServoAnimator.BackdropCommand.Read(new ServoAnimator.BackdropCommand{Background=background}.ToJson()).Background;
+        if(!string.IsNullOrWhiteSpace(robotOverride))robot=robotOverride;
+        if(useSaved&&!string.IsNullOrWhiteSpace(sceneryOverride)){background.Stage??=new();background.Stage.ModelFile=sceneryOverride;background.BackgroundMode=ServoAnimator.UrdfBackgroundMode.Urdf3D;}
+        var resolved=PlaybackEnvironment.Resolve(config,background,environment??[],cursor);background=resolved.Background;
+        backdrop=background.BackgroundMode==ServoAnimator.UrdfBackgroundMode.Urdf3D?background.Stage?.ModelFile??backdrop:"";
+        return(robot.Replace('\\','/'),backdrop.Replace('\\','/'),[],background.Stage,background,resolved.Time);
     }
+
 }
 
 internal sealed partial class PlaybackPlayer:IDisposable
@@ -210,6 +208,8 @@ internal sealed partial class PlaybackPlayer:IDisposable
     internal string Status=>Current==null?"Choose a movie or sequence":$"{(IsIdling?$"{(Running?"Waiting":"Paused")} · {Current.IdleMood} idle":Running?"Playing":Position>0?"Paused":"Ready")} · {Current.Name} · {Math.Min(Position,Current.Duration):F1} / {Current.Duration:F1}s · {Index+1}/{Show!.Sequences.Length}"+(Current.Loop?" · Loop (Next advances)":"")+(!string.IsNullOrEmpty(Current.Trigger)?" · trigger: Next advances":"");
     internal void Load(PlaybackShow show){Stop();Show=show;Index=0;}
     internal void Unload(){Stop();Show=null;}
+    internal double AudioStartPosition {get;private set;}
+    internal void BeginAt(double seconds){StopAudio();AudioStartPosition=seconds;clock.StartAt(seconds);}
     internal void Toggle()
     {
         if(Current==null)return;
@@ -218,7 +218,7 @@ internal sealed partial class PlaybackPlayer:IDisposable
         if(Running){clock.Stop();foreach(var p in playing)p.Output.Pause();}
         else{clock.Start();foreach(var p in playing)p.Output.Play();}
     }
-    internal void Stop(){expressiveIdle=false;clock.Reset();StopAudio();carried.Clear();carriedEffects.Clear();effectCache=null;ResetRgb();Index=0;Epoch++;}
+    internal void Stop(){expressiveIdle=false;AudioStartPosition=0;clock.Reset();StopAudio();carried.Clear();carriedEffects.Clear();effectCache=null;ResetRgb();Index=0;Epoch++;}
     private void StopAudio(){foreach(var p in playing){p.Output.Stop();p.Output.Dispose();p.Reader.Dispose();}playing.Clear();}
     internal void Next()
     {
@@ -252,7 +252,7 @@ internal sealed partial class PlaybackPlayer:IDisposable
     {
         if(Current==null)return;
         CaptureRgb(time);
-        foreach(string servo in new[]{"FallApart","HideLaser","ToolboxSwap"})
+        foreach(string servo in new[]{"FallApart","HideLaser","ToolboxSwap","LcdShow","UrdfBeam"})
             if(Effects.LastOrDefault(c=>c.Servo==servo&&c.Time<=time) is {} cue)carriedEffects[servo]=cue with{Time=cue.Time-time};
         // Body gangs overlap independent joints. Preserve their relative ages when
         // moving to the next sequence, while keeping every carried stamp before t=0.
@@ -265,18 +265,19 @@ internal sealed partial class PlaybackPlayer:IDisposable
         }
     }
     private static string Key(MotionTrack t)=>ServoAnimator.MoviePoseContinuity.Key(t.Servo,t.Control);
-    internal Dictionary<string,(double Value,double Stamp,string Servo)> Pose()
+    internal Dictionary<string,(double Value,double Stamp,string Servo)> Pose()=>PoseAt(Position);
+    internal Dictionary<string,(double Value,double Stamp,string Servo)> PoseAt(double seconds)
     {
         var pose=new Dictionary<string,(double Value,double Stamp,string Servo)>(carried);
-        if(Current!=null)foreach(var t in Current.Tracks)if(t.At(Math.Min(Position,Current.Duration)) is {} value)pose[Key(t)]=(value.Value,value.Stamp,t.Servo);
+        if(Current!=null)foreach(var t in Current.Tracks)if(t.At(Math.Clamp(seconds,0,Current.Duration)) is {} value)pose[Key(t)]=(value.Value,value.Stamp,t.Servo);
         if(IsIdling&&Current!=null)
-            foreach(var (servo,offset) in ExpressiveIdle.Offsets(Current.IdleMood,Position-Current.Duration))
+            foreach(var (servo,offset) in ExpressiveIdle.Offsets(Current.IdleMood,seconds-Current.Duration))
             {
                 string key="servo:"+servo;
                 double baseline=pose.TryGetValue(key,out var value)?value.Value:0;
-                double next=ExpressiveIdle.Value(servo,baseline,offset);
-                pose[key]=(next,Position,servo.ToString());
+                pose[key]=(ExpressiveIdle.Value(servo,baseline,offset),seconds,servo.ToString());
             }
+        Current?.Environment?.ApplyPose(seconds,pose);
         return pose;
     }
     public void Dispose(){StopAudio();clock.Stop();}
@@ -296,9 +297,13 @@ internal sealed class PlaybackClock(Func<double>? timeSource=null)
 {
     private readonly ServoAnimator.TransportClock clock = new(timeSource);
     internal bool IsRunning => clock.IsRunning;
-    internal double Elapsed => clock.Elapsed;
+    private double offset;
+    internal double Elapsed => offset+clock.Elapsed;
     internal void Start() => clock.Start();
+    internal void StartAt(double seconds) {offset=seconds;clock.Restart();}
     internal void Stop() => clock.Stop();
-    internal void Reset() => clock.Reset();
-    internal void Restart() => clock.Restart();
+    internal void Reset() {offset=0;clock.Reset();}
+    internal void Restart() {offset=0;clock.Restart();}
 }
+
+

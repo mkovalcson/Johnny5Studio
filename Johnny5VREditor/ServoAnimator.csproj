@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     ServoAnimator
@@ -37,6 +37,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/VR/BufferedRecording.cs" Link="Bridge/BufferedRecording.cs" />
     <Compile Include="../Shared/VR/SceneWire.cs" Link="Bridge/SceneWire.cs" />
     <Compile Include="../Shared/VR/DesktopWire.cs" Link="Bridge/DesktopWire.cs" />
     <Compile Include="../Shared/VR/EditorCommands.cs" Link="Bridge/EditorCommands.cs" />

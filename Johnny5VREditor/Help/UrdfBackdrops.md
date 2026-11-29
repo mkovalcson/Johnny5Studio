@@ -1,4 +1,6 @@
-﻿# 3D URDF backdrops and stage movement
+> Sequence defaults are now edited in **Sequence Setup**. Background and scene cues on the timeline take over at their own times. Scene presets never choose a robot model. See [Sequence setup and scene presets](SequenceSetup.md).
+
+# 3D URDF backdrops and stage movement
 
 In **Config → URDF Scene Setup > Background**, choose **3D URDF** from Background, then use **Choose background URDF…** to select the actual scenery file. It may be anywhere; there is no required backdrop folder. If a saved/default path points to a folder that was moved, browse to its new location. Mesh paths resolve relative to that URDF. Save Scene persists the complete configuration.
 
@@ -74,3 +76,9 @@ The yoke, fork, axle, wheels and hubs swivel together around the caster pivot; t
 
 ### Continuous Spin
 Spin retains cumulative degrees: 0 → 720 makes two positive turns; 0 → -720 makes two negative turns. Enable Spline and space the endpoints to control turn speed. Rendering wraps the visible angle only; treads, caster steering and Track Forward retain the continuous turn count. The framing window offers a cumulative angle field, ±360° buttons and a local fine-adjustment slider. Timeline/API commands retain their existing signed 32-bit whole-degree storage (approximately ±5.96 million turns); live controller/framing rotation is not clamped to that range.
+
+## Change Background and timeline ownership
+
+Change Background edits only the environment: Studio, Solid color, 2D image, Moving 2D image, or 3D URDF backdrop. The editor shows controls for the selected type, an independent preview, and sliders with exact numeric fields for image motion and floor height. Detect floor locks manual floor height. Orbiting or zooming this preview does not write camera commands. Apply to timeline changes the background; Cancel leaves the command unchanged.
+
+Sequence Setup owns the robot model and starting environment, camera and placement. During the sequence, use URDF camera controls for the view, URDF movement controls for robot position/heading, and URDF Prop for prop placement and attachment. Load Scene remains an explicit preset operation with choices for which parts to apply. Saving a Change Background edit marks it as background-only, preserving the active camera, robot placement and props.

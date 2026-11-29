@@ -25,9 +25,7 @@ Expected result: green feedback identifies active inputs. With MUX enabled shoul
 
 Expected result: editable commands, reduced to useful keyframes, without changing unselected controls.
 
-## Combine webcam and controller input (Desktop)
-
-In the VR Editor, use [Follow / Record](VrFollowing.md) for headset and Index body capture.
+## Combine webcam and controller input
 
 1. Open Webcam Face Tracking, start the camera, Set neutral, and enable the intended signal mappings.
 2. Save/apply mappings. For LPiston/RPiston, avoid conflicting parent neck mappings.
@@ -42,7 +40,7 @@ Expected result: webcam has priority on shared actuators unless the connected, e
 
 1. In Record, check Record Audio and choose a connected microphone.
 2. Speak and review the peak meter and clip indicator before arming.
-3. Optionally check Automatically Convert Voice when Recording Finishes.
+3. Optionally enable automatic voice conversion when you keep a take and choose the Applio folder, model, and index.
 4. Ready the take, start/stop with REC/F9, then Keep Take.
 5. Wait for the converted-file-ready status before playing the converted voice. Save the sequence.
 

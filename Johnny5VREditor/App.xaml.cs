@@ -7,6 +7,7 @@ namespace ServoAnimator
     {
         protected override void OnStartup(StartupEventArgs e)
         {
+            DispatcherUnhandledException+=(_,failure)=>VrStartupDiagnostics.Write("UI startup failure",failure.Exception);
             // App.xaml resources are loaded by Program.InitializeComponent()
             // before Run() reaches this point, so the saved palette can be
             // applied before StartupUri creates the main window.

@@ -4,6 +4,47 @@ namespace Johnny5VR;
 
 internal static partial class CurvedSurfaces
 {
+    internal static Triangle[] LoadSmoothed(Triangle[] source, ServoAnimator.SurfaceNormalCache.Entry? entry)
+    {
+        if (entry != null && entry.TryRead(out var cached))
+        {
+            if (cached.Length == 0) return source;
+            Vector3 Normal(int i)
+            {
+                var n = new Vector3(cached[i], cached[i + 1], cached[i + 2]);
+                return UrdfReader.SafeNormal(n);
+            }
+            for (int i = 0, j = 0; i < source.Length; i++, j += 9)
+                source[i] = source[i] with { NA = Normal(j), NB = Normal(j + 3), NC = Normal(j + 6) };
+            return source;
+        }
+
+        var smoothed = Smooth(source);
+        if (entry == null) return smoothed;
+        if (source.Zip(smoothed).All(pair =>
+            Vector3.Dot(pair.First.NA, pair.Second.NA) >= .999999f &&
+            Vector3.Dot(pair.First.NB, pair.Second.NB) >= .999999f &&
+            Vector3.Dot(pair.First.NC, pair.Second.NC) >= .999999f))
+        {
+            entry.Store([]);
+            return source;
+        }
+        var packed = new short[smoothed.Length * 9];
+        int offset = 0;
+        void Pack(Vector3 n)
+        {
+            packed[offset++] = ServoAnimator.SurfaceNormalCache.Pack(n.X);
+            packed[offset++] = ServoAnimator.SurfaceNormalCache.Pack(n.Y);
+            packed[offset++] = ServoAnimator.SurfaceNormalCache.Pack(n.Z);
+        }
+        foreach (var triangle in smoothed)
+        {
+            Pack(triangle.NA); Pack(triangle.NB); Pack(triangle.NC);
+        }
+        entry.Store(packed);
+        return smoothed;
+    }
+
     // Same 35 degree crease, 0.1 micrometre weld and corner-angle weights
     // as the editor. Only shading changes: positions and topology are retained.
     internal static Triangle[] Smooth(Triangle[] source,double creaseDegrees=35)

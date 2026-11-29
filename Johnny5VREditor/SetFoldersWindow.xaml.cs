@@ -27,6 +27,7 @@ namespace ServoAnimator
             HelpSystem.EnableContextHelp(this, "files-configuration");
             _settings = settings;
             ConfigBox.Text = settings.ConfigFolder ?? "";
+            ApplioBox.Text = settings.ApplioFolderOrDefault;
             if (firstRun)
                 IntroText.Text = "Welcome! Since this is the first run, " +
                     "please choose the folder holding the servo configuration " +
@@ -53,17 +54,24 @@ namespace ServoAnimator
         private void BrowseConfig_Click(object sender, RoutedEventArgs e) =>
             Browse(ConfigBox, "Select the configuration folder");
 
+        private void BrowseApplio_Click(object sender, RoutedEventArgs e) =>
+            Browse(ApplioBox, "Select the Applio installation folder");
+
         private void Ok_Click(object sender, RoutedEventArgs e)
         {
-            _settings.ConfigFolder = ConfigBox.Text?.Trim() ?? "";
-            _settings.ProjectFolder = Path.Combine(_settings.ConfigFolder, "Projects");
-            try { Directory.CreateDirectory(_settings.ProjectFolder); } catch { }
+            string oldConfig = _settings.ConfigFolder, oldProject = _settings.ProjectFolder, oldApplio = _settings.ApplioFolder;
             try
             {
+                string applio = FolderSettings.NormalizeApplioFolder(ApplioBox.Text);
+                _settings.ConfigFolder = ConfigBox.Text?.Trim() ?? "";
+                _settings.ApplioFolder = applio;
                 _settings.Save();
             }
             catch (System.Exception ex)
             {
+                _settings.ConfigFolder = oldConfig;
+                _settings.ProjectFolder = oldProject;
+                _settings.ApplioFolder = oldApplio;
                 MessageBox.Show(this, "Could not save Paths.json:\n" + ex.Message,
                                 "Save error", MessageBoxButton.OK,
                                 MessageBoxImage.Error);

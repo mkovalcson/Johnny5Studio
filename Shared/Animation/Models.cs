@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // Models.cs
 //
 // The data model for the animation file plus all JSON serialization logic.
@@ -82,6 +82,7 @@ namespace ServoAnimator
         public string AudioTakeId { get; set; } = "";
         public double? AudioSourceSeconds { get; set; }
         public AudioTrimSettings AudioTrim { get; set; }
+        public AudioVoiceConversion VoiceConversion { get; set; }
 
         /// <summary>
         /// Optional INDIVIDUAL control target. Null (the default) means the
@@ -132,9 +133,9 @@ namespace ServoAnimator
         /// <summary>Which servos carry a text value instead of a number.</summary>
         public static bool IsTextValued(ServoNames s) => ControlDefinitions.IsTextValued(s);
 
-        public static bool IsUrdfOnly(ServoNames s) => s == ServoNames.CameraShot || UrdfCameraCommands.IsCamera(s) || s == ServoNames.TrackForward || s == ServoNames.LoadBackdrop || s == ServoNames.FallApart || s is ServoNames.TvFront or ServoNames.TvShow or ServoNames.TvReturn or ServoNames.UrdfBeam or ServoNames.LcdShow or ServoNames.HideLaser or ServoNames.ToolboxSwap or ServoNames.FireLaser or ServoNames.VideoClip || UrdfStageSettings.IsMotion(s) || BodyControlCatalog.IsBody(s) || s is ServoNames.URDFSpin or ServoNames.URDFRotate
+        public static bool IsUrdfOnly(ServoNames s) => UrdfCameraCommands.IsCamera(s) || s == ServoNames.TrackForward || s is ServoNames.LoadBackdrop or ServoNames.URDFBackground or ServoNames.URDFProp || s == ServoNames.FallApart || s is ServoNames.TvFront or ServoNames.TvShow or ServoNames.TvReturn or ServoNames.UrdfBeam or ServoNames.LcdShow or ServoNames.HideLaser or ServoNames.ToolboxSwap or ServoNames.FireLaser or ServoNames.VideoClip || UrdfStageSettings.IsMotion(s) || BodyControlCatalog.IsBody(s) || s is ServoNames.URDFSpin or ServoNames.URDFRotate
             or ServoNames.URDFSlide or ServoNames.URDFVertical or ServoNames.URDFZoom;
-        public static string DisplayName(ServoNames s) => BodyControlCatalog.IsPairedGang(s) ? AnimationNames.Words(s.ToString()) + " · Ganged" : s == ServoNames.TrackForward ? "Track Forward" : s == ServoNames.LoadBackdrop ? "Load Scene" : s == ServoNames.FallApart ? "Disassemble" : s == ServoNames.TvFront ? "URDF TV Front" : s == ServoNames.TvShow ? "TV Show" : s == ServoNames.TvReturn ? "URDF TV Return" : s == ServoNames.UrdfBeam ? "URDF Beam" : s == ServoNames.LcdShow ? "LCD Show" : s == ServoNames.HideLaser ? "Hide Laser" : s == ServoNames.ToolboxSwap ? "Toolbox Swap" : s == ServoNames.FireLaser ? "Fire Laser" : s == ServoNames.VideoClip ? "Video Clip" : AnimationNames.Words(s.ToString());
+        public static string DisplayName(ServoNames s) => BodyControlCatalog.IsPairedGang(s) ? AnimationNames.Words(s.ToString()) + " · Ganged" : s == ServoNames.TrackForward ? "Track Forward" : s == ServoNames.LoadBackdrop ? "Apply Scene Preset" : s == ServoNames.URDFBackground ? "Change Background" : s == ServoNames.URDFProp ? "URDF Prop" : s == ServoNames.FallApart ? "Disassemble" : s == ServoNames.TvFront ? "URDF TV Front" : s == ServoNames.TvShow ? "TV Show" : s == ServoNames.TvReturn ? "URDF TV Return" : s == ServoNames.UrdfBeam ? "URDF Beam" : s == ServoNames.LcdShow ? "LCD Show" : s == ServoNames.HideLaser ? "Hide Laser" : s == ServoNames.ToolboxSwap ? "Toolbox Swap" : s == ServoNames.FireLaser ? "Fire Laser" : s == ServoNames.VideoClip ? "Video Clip" : AnimationNames.Words(s.ToString());
 
         /// <summary>Numeric value range for a servo:
         ///   * LeftEyePop / RightEyePop                       : 0 .. 2000
@@ -172,6 +173,7 @@ namespace ServoAnimator
             AudioTakeId = AudioTakeId,
             AudioSourceSeconds = AudioSourceSeconds,
             AudioTrim = AudioTrim?.Clone(),
+            VoiceConversion = VoiceConversion,
             Control = Control,
             ColorHex = ColorHex,
             Speed = Speed,
@@ -214,6 +216,7 @@ namespace ServoAnimator
                 {
                     case "audioTakeId": cmd.AudioTakeId = reader.GetString() ?? ""; break;
                     case "audioSourceSeconds": cmd.AudioSourceSeconds = reader.GetDouble(); break;
+                    case "voiceConversion": cmd.VoiceConversion = JsonSerializer.Deserialize<AudioVoiceConversion>(ref reader, options); break;
                     case "audioTrim": cmd.AudioTrim = JsonSerializer.Deserialize<AudioTrimSettings>(ref reader, options); break;
                     case "units": units = reader.GetString(); break;
                     case "offsetSeconds":
@@ -305,6 +308,11 @@ namespace ServoAnimator
             writer.WriteString("reason", cmd.Reason ?? "");
             if (!string.IsNullOrEmpty(cmd.AudioTakeId)) writer.WriteString("audioTakeId", cmd.AudioTakeId);
             if (cmd.AudioSourceSeconds.HasValue) writer.WriteNumber("audioSourceSeconds", cmd.AudioSourceSeconds.Value);
+            if (cmd.VoiceConversion != null && cmd.Servo == ServoNames.Play)
+            {
+                writer.WritePropertyName("voiceConversion");
+                JsonSerializer.Serialize(writer, cmd.VoiceConversion, options);
+            }
             if (cmd.AudioTrim != null) { writer.WritePropertyName("audioTrim"); JsonSerializer.Serialize(writer, cmd.AudioTrim, options); }
             if (cmd.BreakSpline) writer.WriteBoolean("breakSpline", true);
             if (!string.IsNullOrEmpty(cmd.GroupId)) writer.WriteString("groupId", cmd.GroupId);
@@ -437,6 +445,15 @@ namespace ServoAnimator
     /// <summary>The whole animation file (root JSON object).</summary>
     public class AnimationDocument
     {
+        [JsonPropertyName("urdfRobotModelFile")]
+        public string UrdfRobotModelFile { get; set; } = "";
+        [JsonPropertyName("urdfSceneryModelFile")]
+        public string UrdfSceneryModelFile { get; set; } = "";
+
+        [JsonPropertyName("urdfSequenceSetup")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BackdropCommand UrdfSequenceSetup { get; set; }
+
         [JsonPropertyName("urdfBackgroundFile")]
         public string UrdfBackgroundFile { get; set; } = "";
 
@@ -532,7 +549,10 @@ namespace ServoAnimator
         /// <summary>Read a full animation document from disk.</summary>
         public AnimationDocument Clone() => new()
         {
+            UrdfSequenceSetup = UrdfSequenceSetup == null ? null : BackdropCommand.Read(UrdfSequenceSetup.ToJson()),
             UrdfBackgroundFile = UrdfBackgroundFile,
+            UrdfRobotModelFile = UrdfRobotModelFile,
+            UrdfSceneryModelFile = UrdfSceneryModelFile,
             CommandGroupNumbers = new(CommandGroupNumbers ?? new()),
             CommandGroupNames = new(CommandGroupNames ?? new()),
             CommandGroupTimelines = new(CommandGroupTimelines ?? new()),
@@ -559,6 +579,8 @@ namespace ServoAnimator
         }
 
         /// <summary>Write this document to disk (sorted by time for readability).</summary>
+        public string ToJsonSnapshot() => JsonSerializer.Serialize(Clone(), JsonOpts);
+
         public void Save(string path)
         {
             // Stable sorting on a copy preserves authored insertion order in

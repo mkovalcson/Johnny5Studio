@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Collections;
 
+if(args.Contains("--shared-only")){SharedBehaviorChecks.Run();return;}
 string assemblyPath=Path.GetFullPath(args[0]); bool player=args.Contains("--player");
 AssemblyLoadContext.Default.Resolving+=(_,name)=>{string p=Path.Combine(Path.GetDirectoryName(assemblyPath)!,name.Name+".dll");return File.Exists(p)?AssemblyLoadContext.Default.LoadFromAssemblyPath(p):null;};
 var app=AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);

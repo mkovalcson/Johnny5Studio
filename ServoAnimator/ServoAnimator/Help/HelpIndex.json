@@ -129,7 +129,6 @@
     },
     {
       "id": "meeting-guide",
-      "applications": ["J5 Studio Desktop"],
       "title": "Present live through OBS or Teams",
       "file": "MeetingGuide.md",
       "keywords": [
@@ -141,7 +140,10 @@
         "step-by-step",
         "saving"
       ],
-      "category": "Start here"
+      "category": "Start here",
+      "applications": [
+        "J5 Studio Desktop"
+      ]
     },
     {
       "id": "movie-guide",
@@ -393,7 +395,6 @@
     },
     {
       "id": "webcam-face-tracking",
-      "applications": ["J5 Studio Desktop"],
       "title": "Webcam Face Tracking",
       "file": "WebcamFaceTracking.md",
       "keywords": [
@@ -419,7 +420,10 @@
         "controller-recording",
         "meeting-mode"
       ],
-      "category": "Capture and live performance"
+      "category": "Capture and live performance",
+      "applications": [
+        "J5 Studio Desktop"
+      ]
     },
     {
       "id": "controller-recording",
@@ -490,7 +494,6 @@
     },
     {
       "id": "meeting-mode",
-      "applications": ["J5 Studio Desktop"],
       "title": "Meeting Mode",
       "file": "MeetingMode.md",
       "keywords": [
@@ -509,11 +512,13 @@
         "focus-control",
         "urdf-backdrops"
       ],
-      "category": "Capture and live performance"
+      "category": "Capture and live performance",
+      "applications": [
+        "J5 Studio Desktop"
+      ]
     },
     {
       "id": "face-signals",
-      "applications": ["J5 Studio Desktop"],
       "title": "Face Signal Reference",
       "file": "FaceSignals.md",
       "keywords": [
@@ -530,11 +535,13 @@
         "webcam-face-tracking",
         "piston-signals"
       ],
-      "category": "Capture and live performance"
+      "category": "Capture and live performance",
+      "applications": [
+        "J5 Studio Desktop"
+      ]
     },
     {
       "id": "piston-signals",
-      "applications": ["J5 Studio Desktop"],
       "title": "LPiston and RPiston",
       "file": "PistonSignals.md",
       "keywords": [
@@ -549,27 +556,9 @@
         "webcam-face-tracking",
         "face-signals"
       ],
-      "category": "Capture and live performance"
-    },
-    {
-      "id": "camera-shots",
-      "title": "Camera Shots — Tight, Wide and Hand",
-      "file": "CameraShots.md",
-      "category": "Scenes and presentation",
-      "keywords": [
-        "camera shot",
-        "tight shot",
-        "wide shot",
-        "hand shot",
-        "cut",
-        "blend",
-        "stage front offset",
-        "clean output"
-      ],
-      "related": [
-        "scene-guide",
-        "urdf-framing",
-        "vr-clean-output"
+      "category": "Capture and live performance",
+      "applications": [
+        "J5 Studio Desktop"
       ]
     },
     {
@@ -594,7 +583,6 @@
     },
     {
       "id": "urdf-viewer",
-      "applications": ["J5 Studio Desktop"],
       "title": "URDF 3D Viewer",
       "file": "UrdfViewer.md",
       "keywords": [
@@ -628,7 +616,10 @@
         "urdf-tv",
         "urdf-effects"
       ],
-      "category": "Scenes and presentation"
+      "category": "Scenes and presentation",
+      "applications": [
+        "J5 Studio Desktop"
+      ]
     },
     {
       "id": "urdf-body",
@@ -752,7 +743,6 @@
     },
     {
       "id": "live-drive-hardware",
-      "applications": ["J5 Studio Desktop"],
       "title": "Drive HW and Hardware",
       "file": "LiveDriveHardware.md",
       "keywords": [
@@ -773,7 +763,10 @@
         "servo-grid",
         "rgb-lighting"
       ],
-      "category": "Hardware and calibration"
+      "category": "Hardware and calibration",
+      "applications": [
+        "J5 Studio Desktop"
+      ]
     },
     {
       "id": "servo-configuration",
@@ -803,7 +796,6 @@
     },
     {
       "id": "speed-calibration",
-      "applications": ["J5 Studio Desktop"],
       "title": "Servo Speed Calibration",
       "file": "SpeedCalibration.md",
       "keywords": [
@@ -819,7 +811,10 @@
         "controllers",
         "live-drive-hardware"
       ],
-      "category": "Hardware and calibration"
+      "category": "Hardware and calibration",
+      "applications": [
+        "J5 Studio Desktop"
+      ]
     },
     {
       "id": "urdf-configuration",
@@ -1040,10 +1035,13 @@
     },
     {
       "id": "vr-guide",
-      "applications": ["J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "VR Player and Editor",
       "file": "VrGuide.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "player",
@@ -1054,10 +1052,13 @@
     },
     {
       "id": "vr-calibration",
-      "applications": ["J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "VR Body Calibration",
       "file": "VrCalibration.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "body",
@@ -1069,16 +1070,26 @@
     },
     {
       "id": "vr-following",
-      "applications": ["J5 Studio VR Editor","J5 Studio VR Player"],
-      "title": "VR Follow Controls and Tuning",
+      "title": "VR Follow Controls, Cheat Sheet and Tuning",
       "file": "VrFollowing.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "follow",
         "controls",
-        "and",
-        "tuning"
+        "tuning",
+        "cheat sheet",
+        "controller",
+        "hand mode",
+        "finger tracking",
+        "point",
+        "fist",
+        "wrist",
+        "mirrored"
       ],
       "related": [
         "vr-guide"
@@ -1086,10 +1097,13 @@
     },
     {
       "id": "vr-diagnostics",
-      "applications": ["J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "VR Tracking and Timing Diagnostics",
       "file": "VrDiagnostics.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "tracking",
@@ -1103,10 +1117,14 @@
     },
     {
       "id": "urdf-tiptoe",
-      "applications": ["J5 Studio Desktop","J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "TipToe and Caster Linkage",
       "file": "UrdfTipToe.md",
       "category": "URDF",
+      "applications": [
+        "J5 Studio Desktop",
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "tiptoe",
         "and",
@@ -1119,10 +1137,13 @@
     },
     {
       "id": "vr-rehearsal-panel",
-      "applications": ["J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "VR Rehearsal and Recording",
       "file": "VR-Rehearsal-Panel.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "rehearsal",
@@ -1135,10 +1156,13 @@
     },
     {
       "id": "vr-follow-input-tuning",
-      "applications": ["J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "VR Smoothing, Input Scaling and Travel Extents",
       "file": "VR-Follow-Input-Tuning.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "smoothing,",
@@ -1154,10 +1178,13 @@
     },
     {
       "id": "vr-follow-neutral-pose",
-      "applications": ["J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "VR Neutral Pose Defaults",
       "file": "VR-Follow-Neutral-Pose.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "neutral",
@@ -1170,10 +1197,13 @@
     },
     {
       "id": "vr-follow-arm-hand-speeds",
-      "applications": ["J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "VR Arm and Hand Speeds",
       "file": "VR-Follow-Arm-Hand-Speeds.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "arm",
@@ -1187,10 +1217,12 @@
     },
     {
       "id": "vr-clean-output",
-      "applications": ["J5 Studio VR Player"],
       "title": "VR Clean Output",
       "file": "VR-Clean-Output.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "clean",
@@ -1202,10 +1234,12 @@
     },
     {
       "id": "vr-clean-output-overlays",
-      "applications": ["J5 Studio VR Player"],
       "title": "VR Clean Output Overlays",
       "file": "VR-Clean-Output-Overlays.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "clean",
@@ -1218,10 +1252,13 @@
     },
     {
       "id": "vr-controller-feedback",
-      "applications": ["J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "VR Controller Feedback",
       "file": "VR-Controller-Feedback.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "controller",
@@ -1233,10 +1270,14 @@
     },
     {
       "id": "urdf-prop-library",
-      "applications": ["J5 Studio Desktop","J5 Studio VR Editor","J5 Studio VR Player"],
       "title": "URDF Prop Library",
       "file": "URDF-Prop-Library.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio Desktop",
+        "J5 Studio VR Editor",
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "urdf",
         "prop",
@@ -1248,10 +1289,12 @@
     },
     {
       "id": "vr-laser-range-game",
-      "applications": ["J5 Studio VR Player"],
       "title": "VR Laser Range",
       "file": "VR-Laser-Range-Game.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "laser",
@@ -1263,10 +1306,12 @@
     },
     {
       "id": "vr-laser-range-combat-and-teleport",
-      "applications": ["J5 Studio VR Player"],
       "title": "VR Laser Range Combat and Teleport",
       "file": "VR-Laser-Range-Combat-And-Teleport.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "vr",
         "laser",
@@ -1281,10 +1326,12 @@
     },
     {
       "id": "desktop-system-requirements",
-      "applications": ["J5 Studio Desktop"],
       "title": "Desktop Editor System Requirements",
       "file": "DesktopSystemRequirements.md",
       "category": "Start here",
+      "applications": [
+        "J5 Studio Desktop"
+      ],
       "keywords": [
         "system requirements",
         "hardware",
@@ -1301,10 +1348,12 @@
     },
     {
       "id": "vr-system-requirements",
-      "applications": ["J5 Studio VR Player"],
       "title": "VR Player System Requirements",
       "file": "VrSystemRequirements.md",
       "category": "VR Player and Editor",
+      "applications": [
+        "J5 Studio VR Player"
+      ],
       "keywords": [
         "system requirements",
         "hardware",

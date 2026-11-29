@@ -24,6 +24,8 @@ public sealed class SequenceSource : IDisposable
     public string PrimaryAudio => string.IsNullOrWhiteSpace(AnimationJson.Text(Root, "audioFilePath"))
         ? AnimationJson.Text(Root, "audioFile") : AnimationJson.Text(Root, "audioFilePath");
     public double AudioStartOffsetSeconds => AnimationJson.Number(Root, "audioStartOffsetSeconds");
+    public string RobotModelReference => AnimationJson.Text(Root, "urdfRobotModelFile");
+    public string SceneryModelReference => AnimationJson.Text(Root, "urdfSceneryModelFile");
     public string SceneReference => AnimationJson.Text(Root, "urdfBackgroundFile");
     public void Dispose() => document.Dispose();
 }

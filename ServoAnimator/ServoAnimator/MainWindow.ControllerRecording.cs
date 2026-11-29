@@ -39,7 +39,7 @@ public partial class MainWindow
         { ShowStatus("Close other configuration or library windows before recording a controller performance."); return; }
         CancelApiLibraryPicker(); StopPlayback(); ResetControllerMotion(); EndMovieBackgroundControl(); EndArrowPrompt();
         _recordingCursor = ServoCommand.TimeKey(_cursorTime);
-        _recordingWindow = new ControllerRecordingWindow(_recordingCursor, ConfigRoot, _faceSettings.OwnedControls) { Owner = this };
+        _recordingWindow = new ControllerRecordingWindow(_recordingCursor, ConfigRoot, _faceSettings.OwnedControls, _folders ??= new FolderSettings()) { Owner = this };
         _recordingWindow.StartRequested += StartControllerRecording;
         _recordingWindow.ReadyRequested += () =>
         {
@@ -246,10 +246,12 @@ public partial class MainWindow
             c.Servo == ServoNames.Play && c.OffsetSeconds == _recordingAudioCommand.OffsetSeconds &&
             c.TextValue == _recordingAudioCommand.TextValue);
         bool convertVoice = _recordingWindow.AutomaticallyConvertVoice && audioPath != null && audioCommand != null;
+        var voiceSettings = _recordingWindow.VoiceSettings;
+        string applio = _folders?.ApplioFolderOrDefault;
         _recordingAudioPath = null; _recordingAudioCommand = null;
         _recordingWindow.AcceptAndClose();
         ShowStatus($"Recorded controller performance: {count:N0} editable commands. Undo restores the previous take.");
-        if (convertVoice) _ = ConvertKeptRecordingVoiceAsync(_doc, audioCommand, audioPath, ConfigRoot);
+        if (convertVoice) _ = ConvertKeptRecordingVoiceAsync(_doc, audioCommand, audioPath, ConfigRoot, applio, voiceSettings);
     }
 
     private bool HandleRecordingIntent(ControllerKind source, ControllerIntent intent)

@@ -19,6 +19,7 @@ namespace ServoAnimator
         [STAThread]
         public static void Main(string[] args)
         {
+            if(args.Contains("--vr-editor"))VrStartupDiagnostics.Start();
             if (args.Length == 2 && args[0] == "--vr-travel-check")
             {
                 try { MainWindow.RunTravelExtentChecks(args[1]); }
@@ -31,9 +32,15 @@ namespace ServoAnimator
                 catch (Exception ex) { System.IO.File.WriteAllText(args[1],ex.ToString()); Environment.ExitCode=1; }
                 return;
             }
+            if (args.Length == 3 && args[0] == "--render-playback-check")
+            {
+                try { Dx11PlaybackChecks.Run(args[1], args[2]); }
+                catch (Exception ex) { System.IO.File.WriteAllText(args[2],ex.ToString()); Environment.ExitCode=1; }
+                return;
+            }
             if (args.Length == 2 && args[0] == "--workspace-check")
             {
-                try { MainWindow.RunWorkspaceChecks(args[1]); }
+                try { MainWindow.RunWorkspaceChecks(args[1]); VrTreadStartupChecks.Append(args[1]); }
                 catch (Exception ex) { System.IO.File.WriteAllText(args[1], ex.ToString()); Environment.ExitCode = 1; }
                 return;
             }
@@ -41,7 +48,7 @@ namespace ServoAnimator
             {
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(args[2])));
                 VrEditorMode.Configure(new[]{"--vr-editor","--vr-pipe",Guid.NewGuid().ToString(),"--vr-config",args[1]});
-                var checks=new App();checks.InitializeComponent();
+                var checks=new App();checks.InitializeComponent();checks.StartupUri=new Uri("MainWindow.xaml",UriKind.Relative);
                 checks.Startup+=(_,_)=>checks.Dispatcher.BeginInvoke(new Action(()=>{if(args[0]=="--vr-pose-check"||args[0]=="--vr-rehearsal-check")((MainWindow)checks.MainWindow).BeginVrPoseChecks(args[2],args[0]=="--vr-rehearsal-check");else ((MainWindow)checks.MainWindow).BeginVrEffectChecks(args[2]);}));
                 checks.Run();return;
             }
@@ -85,6 +92,7 @@ namespace ServoAnimator
             }
             var app = new App();
             app.InitializeComponent();   // loads App.xaml (StartupUri -> MainWindow)
+            app.StartupUri = new Uri("MainWindow.xaml", UriKind.Relative);
             app.Run();
         }
     }

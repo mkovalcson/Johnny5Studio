@@ -1,4 +1,4 @@
-<Window x:Class="ServoAnimator.MainWindow"
+﻿<Window x:Class="ServoAnimator.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:ServoAnimator"
@@ -156,8 +156,13 @@
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
-                        <CheckBox x:Name="RippleTimeline" Content="Ripple" VerticalAlignment="Center" Margin="0,0,10,0"
-                                  ToolTip="Move later commands with the dragged command. Inside a group edit, the last command ripples beyond the group."/>
+                        <ComboBox x:Name="RippleTimeline" SelectedIndex="0" MinWidth="142" VerticalAlignment="Center" Margin="0,0,10,0"
+                                  AutomationProperties.Name="Timeline ripple mode"
+                                  ToolTip="No Ripple: move selected commands only.&#10;Group Ripple: also move later commands in the selected groups.&#10;Sequence Ripple: also move all later commands, including hidden groups.">
+                            <ComboBoxItem Content="No Ripple"/>
+                            <ComboBoxItem Content="Group Ripple"/>
+                            <ComboBoxItem Content="Sequence Ripple"/>
+                        </ComboBox>
                         <Button x:Name="FinishGroupEditButton" Visibility="Collapsed" Click="FinishGroupEdit_Click"
                                 Style="{StaticResource StudioTransportButton}" Margin="0,0,9,0"/>
                         <Button x:Name="MeetingButton" Content="Meeting" Click="Meeting_Click" Style="{StaticResource StudioMeetingButton}" Margin="0,0,9,0"/>
@@ -461,8 +466,9 @@
                 <MenuItem Header="Servo _Configuration…" Click="ServoConfig_Click"/>
                 <MenuItem Header="Servo Speed Calibration…" local:HelpSystem.Topic="speed-calibration" Click="SpeedCalibration_Click"/>
                 <Separator/>
-                <MenuItem Header="_URDF Configuration…" Click="UrdfConfig_Click"/>
-                <MenuItem Header="URDF Scene Setup…" local:HelpSystem.Topic="urdf-framing" Click="UrdfModel_Click"/>
+                <MenuItem Header="URDF Render Settings…" Click="UrdfRenderSettings_Click"/>
+                <MenuItem Header="_URDF Model Configuration…" Click="UrdfConfig_Click"/>
+                <MenuItem Header="Sequence Setup…" local:HelpSystem.Topic="urdf-framing" Click="SequenceBackground_Click"/>
                 <Separator/>
                 <MenuItem Header="Webcam Face Tracking…" local:HelpSystem.Topic="webcam-face-tracking" Click="FaceTracking_Click"/>
                 <MenuItem Header="Xbox Controller Mapping…" local:HelpSystem.Topic="controllers" Click="XboxControllerMapping_Click"/>
@@ -484,7 +490,7 @@
                 <MenuItem Header="URDF Prop Library…" Click="LibraryProps_Click"/>
                 <MenuItem Header="Manage Library Backgrounds…" Click="LibraryBackgrounds_Click"/>
                 <MenuItem Header="Manage Library Scenes…" Click="LibraryScenes_Click"/>
-                <MenuItem Header="Sequence Scene…" Click="SequenceBackground_Click"/>
+                <MenuItem Header="Sequence Setup…" Click="SequenceBackground_Click"/>
             </MenuItem>
             <MenuItem x:Name="HelpMenuItem" Header="_Help" Style="{StaticResource TopLevelMenuItem}">
                 <MenuItem x:Name="HelpContentsMenuItem" Header="_Contents &amp; Search…" Click="HelpContents_Click"/>
@@ -517,10 +523,24 @@
                     <TextBlock Text="SEQUENCE" Foreground="#DCEBFA" FontWeight="SemiBold"
                                VerticalAlignment="Center" TextAlignment="Center"/>
                 </Border>
-                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="SequenceFileText" Text="Sequence: (unsaved)* — 0 s"
-                           Foreground="{DynamicResource WarningText}" FontFamily="Consolas" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"
-                           ToolTip="Current sequence file; * means unsaved changes"/>
+                <WrapPanel Grid.Row="0" Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="SequenceFileText" Text="Sequence: (unsaved)* — 0 s" MaxWidth="480" Margin="0,0,12,3"
+                               Foreground="{DynamicResource WarningText}" FontFamily="Consolas" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" ToolTip="Current sequence file; * means unsaved changes"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,12,3">
+                        <TextBlock Text="Robot Model" Foreground="{DynamicResource SecondaryText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ComboBox x:Name="SequenceRobotPicker" Width="165" DisplayMemberPath="Name" SelectionChanged="SequenceAsset_SelectionChanged"
+                                  ToolTip="Robot model for this sequence. Save the sequence to keep the choice."/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                        <TextBlock Text="Starting background" Foreground="{DynamicResource SecondaryText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ComboBox x:Name="SequenceBackgroundTypePicker" Width="150" Margin="0,0,5,0" SelectionChanged="SequenceBackgroundType_SelectionChanged" ToolTip="Starting background type. Later timeline cues take over.">
+                            <ComboBoxItem Content="Use editor default"/><ComboBoxItem Content="3D URDF"/><ComboBoxItem Content="2D Backdrop"/><ComboBoxItem Content="Moving Backdrop"/><ComboBoxItem Content="Solid Color"/><ComboBoxItem Content="Studio"/>
+                        </ComboBox>
+                        <ComboBox x:Name="SequenceBackgroundPicker" Width="210" DisplayMemberPath="Name" SelectionChanged="SequenceAsset_SelectionChanged" ToolTip="Starting scenery or image for this sequence. Timeline background changes take over."/>
+                        <Button Content="Setup…" Click="SequenceBackground_Click" Margin="6,0,0,0" ToolTip="Edit this sequence's starting robot, background, camera and placement"/>
+                    </StackPanel>
+                </WrapPanel>
                 <Grid Grid.Row="1" Grid.Column="1" Margin="0,3,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -545,24 +565,27 @@
                     BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
                 <Grid>
                 <DockPanel x:Name="CommandsAtPointContent">
-                    <Button DockPanel.Dock="Top" Content="Control View  ↗" HorizontalAlignment="Left" Padding="5,1" Margin="5,2" Click="FloatControlView_Click" ToolTip="Float the Control View; close its window to dock it again"/>
-                    <Grid DockPanel.Dock="Top" Margin="8,4,8,2">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="3" x:Name="CommandsAtPointHeader" Text="0 Commands at 0.000 sec" TextAlignment="Right"
-                                   Foreground="{DynamicResource HeaderText}" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="8,0,0,0"/>
-                        <Button Grid.Column="0" Content="+ Add" Margin="4,0" Click="CommandsAtPointAdd_Click"/>
-                        <Button x:Name="CommandsAtPointEditButton" Grid.Column="1" Content="Edit" Margin="4,0" Click="CommandsAtPointEdit_Click"/>
-                        <Button x:Name="CommandsAtPointDeleteButton" Grid.Column="2" Content="Delete" Margin="4,0,0,0" Click="CommandsAtPointDelete_Click"/>
-                        <Button x:Name="DockUrdfButton" Grid.Column="4" Content="Dock URDF" Margin="6,0,0,0"
-                                Visibility="Collapsed" ToolTip="Dock the detached URDF beside Commands" Click="DockUrdf_Click"/>
-                    </Grid>
+                    <StackPanel DockPanel.Dock="Top" Margin="8,4,8,2">
+                        <WrapPanel>
+                            <Button Content="+ Add" Margin="4,0,4,4" Click="CommandsAtPointAdd_Click"/>
+                            <Button x:Name="CommandsAtPointEditButton" Content="Edit" Margin="4,0,4,4" Click="CommandsAtPointEdit_Click"/>
+                            <Button x:Name="CommandsAtPointDeleteButton" Content="Delete" Margin="4,0,4,4" Click="CommandsAtPointDelete_Click"/>
+                            <Button Content="Clear Inspect checkboxes" Margin="4,0,4,4" Click="ClearInspect_Click"/>
+                            <Button x:Name="ControlViewDockButton" Content="Undock Control View" Margin="4,0,4,4" Click="FloatControlView_Click"/>
+                            <Button x:Name="DockUrdfButton" Content="Dock URDF" Margin="4,0,4,4"
+                                    Visibility="Collapsed" ToolTip="Dock the detached URDF beside Commands" Click="DockUrdf_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="CommandsAtPointHeader" Text="0 Commands at 0.000 sec" TextAlignment="Right"
+                                   Foreground="{DynamicResource HeaderText}" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
                     <Grid DockPanel.Dock="Top" Margin="19,7,23,3">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="30*"/><ColumnDefinition Width="38"/><ColumnDefinition Width="42"/><ColumnDefinition Width="46"/><ColumnDefinition Width="50*"/></Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="30*"/><ColumnDefinition Width="38"/><ColumnDefinition Width="42"/><ColumnDefinition Width="48"/><ColumnDefinition Width="46"/><ColumnDefinition Width="50*"/></Grid.ColumnDefinitions>
                         <TextBlock Text="CONTROL" Style="{StaticResource SectionCaption}"/>
                         <TextBlock Grid.Column="1" Text="Spline" FontSize="10" TextAlignment="Center" Foreground="{DynamicResource SecondaryText}"/>
                         <TextBlock Grid.Column="2" Text="Break&#10;Spline" FontSize="10" TextAlignment="Center" Foreground="{DynamicResource SecondaryText}"/>
-                        <TextBlock Grid.Column="4" Text="VALUE" Style="{StaticResource SectionCaption}"/>
-                        <TextBlock Grid.Column="3" Text="SPEED" Style="{StaticResource SectionCaption}"/>
+                        <TextBlock Grid.Column="5" Text="VALUE" Style="{StaticResource SectionCaption}"/>
+                        <TextBlock Grid.Column="3" Text="Inspect" FontSize="10" TextAlignment="Center" Foreground="{DynamicResource SecondaryText}"/>
+                        <TextBlock Grid.Column="4" Text="SPEED" Style="{StaticResource SectionCaption}"/>
                     </Grid>
                     <ListBox x:Name="CommandsAtPointList" Margin="8,2,8,6" SelectionMode="Single"
                              SelectionChanged="CommandsAtPointList_SelectionChanged"
@@ -573,7 +596,7 @@
                         <ListBox.Resources><BooleanToVisibilityConverter x:Key="CommandFlagVisibility"/></ListBox.Resources>
                         <ListBox.ItemTemplate><DataTemplate>
                             <Grid ToolTip="{Binding Details}" MinHeight="23">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="30*"/><ColumnDefinition Width="38"/><ColumnDefinition Width="42"/><ColumnDefinition Width="46"/><ColumnDefinition Width="50*"/></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="30*"/><ColumnDefinition Width="38"/><ColumnDefinition Width="42"/><ColumnDefinition Width="48"/><ColumnDefinition Width="46"/><ColumnDefinition Width="50*"/></Grid.ColumnDefinitions>
                                 <Border Width="3" CornerRadius="1.5" Height="17" Background="{Binding AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="12,0,7,0" VerticalAlignment="Center">
                                     <Image Source="{Binding IconSource}" Width="18" Height="18" Margin="0,0,7,0" Stretch="Uniform"/>
@@ -582,13 +605,16 @@
                                 </StackPanel>
                                 <CheckBox Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsChecked="{Binding SplineEnabled, Mode=OneWay}" IsEnabled="{Binding CanSpline}" Click="CommandSpline_Click" ToolTip="Enable this control's spline for the sequence" Visibility="{Binding IsCommandRow, Converter={StaticResource CommandFlagVisibility}}"/>
                                 <CheckBox Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" IsChecked="{Binding BreakSpline, Mode=OneWay}" IsEnabled="{Binding CanBreak}" Click="CommandBreak_Click" ToolTip="Hold this value until the next point and hide the connecting spline line" Visibility="{Binding IsCommandRow, Converter={StaticResource CommandFlagVisibility}}"/>
-                                <TextBlock Grid.Column="4" Text="{Binding ValueText}" TextWrapping="Wrap" FontFamily="Consolas" VerticalAlignment="Center" Margin="0,0,5,0" Visibility="{Binding IsCommandRow, Converter={StaticResource CommandFlagVisibility}}"/>
-                                <WrapPanel Grid.Column="1" Grid.ColumnSpan="4" VerticalAlignment="Center">
+                                <CheckBox Grid.Column="3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          IsChecked="{Binding Inspected, Mode=OneWay}" Click="InspectControl_Click"
+                                          ToolTip="Show only checked controls on the timeline" AutomationProperties.Name="Inspect"/>
+                                <TextBlock Grid.Column="5" Text="{Binding ValueText}" TextWrapping="Wrap" FontFamily="Consolas" VerticalAlignment="Center" Margin="0,0,5,0" Visibility="{Binding IsCommandRow, Converter={StaticResource CommandFlagVisibility}}"/>
+                                <WrapPanel Grid.Column="4" Grid.ColumnSpan="2" VerticalAlignment="Center">
                                     <Button Content="Delete from Selection" Padding="5,2" Margin="2" FontSize="11" Click="ModifiedDelete_Click" Visibility="{Binding CanDeleteFromSelection, Converter={StaticResource CommandFlagVisibility}, FallbackValue=Collapsed}"/>
                                     <Button Content="Clear Breaks" Padding="5,2" Margin="2" FontSize="11" Click="ModifiedBreaks_Click" Tag="Clear" Visibility="{Binding CanClearBreaks, Converter={StaticResource CommandFlagVisibility}}"/>
                                     <Button Content="Set Breaks" Padding="5,2" Margin="2" FontSize="11" Click="ModifiedBreaks_Click" Tag="Set" Visibility="{Binding CanSetBreaks, Converter={StaticResource CommandFlagVisibility}}"/>
                                 </WrapPanel>
-                                <TextBlock Grid.Column="3" Text="{Binding SpeedText}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SecondaryText}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="4" Text="{Binding SpeedText}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SecondaryText}" VerticalAlignment="Center" Visibility="{Binding IsCommandRow, Converter={StaticResource CommandFlagVisibility}}"/>
                             </Grid>
                         </DataTemplate></ListBox.ItemTemplate>
                     </ListBox>
@@ -705,22 +731,44 @@
                         <Grid x:Name="SplinePlotHost"><local:SplineView x:Name="Spline"/></Grid>
                     </AdornerDecorator>
 
-                    <Grid x:Name="SplineLegendStrip" Grid.Row="0" Margin="8,4">
-                        <!-- Legend: colored square + name + show/hide box -->
-                        <ItemsControl x:Name="SplineLegend">
-                            <ItemsControl.ItemsSource>
-                                <CompositeCollection>
-                                    <CollectionContainer/>
-                                    <Button x:Name="SplineShowAllButton" Content="show all"
-                                            Visibility="Collapsed" FontSize="11" Height="25" MinHeight="0" Padding="7,0" Margin="0,2"
-                                            ToolTip="Show every enabled spline line" Click="SplineShowAll_Click"/>
-                                </CompositeCollection>
-                            </ItemsControl.ItemsSource>
+                    <Grid x:Name="SplineLegendStrip" Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="SplineLegendToggle" Grid.Column="0" Content="Show Legend"
+                                MinWidth="0" MinHeight="0" Padding="7,2" Margin="8,4,0,4" FontSize="11"
+                                HorizontalAlignment="Left" VerticalAlignment="Top" Click="SplineLegendToggle_Click"
+                                ToolTip="Show Legend" AutomationProperties.Name="Show Legend"/>
+                        <StackPanel x:Name="SplineLegendContent" Grid.Column="1" Visibility="Collapsed">
+                        <ItemsControl x:Name="SplineLegend" Margin="8,4,4,4">
                             <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel Orientation="Horizontal"/>
-                                </ItemsPanelTemplate>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
+                            <ItemsControl.GroupStyle>
+                                <GroupStyle>
+                                    <GroupStyle.ContainerStyle>
+                                        <Style TargetType="{x:Type GroupItem}">
+                                            <Setter Property="MaxWidth" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="{x:Type GroupItem}">
+                                                        <DockPanel Margin="0,0,18,0">
+                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" Margin="0,7,8,0"
+                                                                       VerticalAlignment="Top" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource HeaderText}"/>
+                                                            <ItemsPresenter/>
+                                                        </DockPanel>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </GroupStyle.ContainerStyle>
+                                    <GroupStyle.Panel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </GroupStyle.Panel>
+                                </GroupStyle>
+                            </ItemsControl.GroupStyle>
                             <ItemsControl.Resources>
                                 <DataTemplate DataType="{x:Type local:SplineLegendItem}">
                                     <Border CornerRadius="11" BorderThickness="1" Padding="7,3" Margin="0,2,6,2">
@@ -746,6 +794,10 @@
                                 </DataTemplate>
                             </ItemsControl.Resources>
                         </ItemsControl>
+                        <Button x:Name="SplineShowAllButton" Content="show all" HorizontalAlignment="Left"
+                                Visibility="Collapsed" FontSize="11" Height="25" MinHeight="0" Padding="7,0" Margin="8,2"
+                                ToolTip="Show every enabled spline line" Click="SplineShowAll_Click"/>
+                        </StackPanel>
                     </Grid>
                 </Grid>
             </Border>

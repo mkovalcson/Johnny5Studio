@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -28,6 +28,7 @@ public sealed partial class RobotHeadView
     private bool _tvTransportPlaying;
     private double _tvTransportRate;
     private int _tvRobotIndex = -1;
+    private bool _tvRobotHidden;
     private BitmapSource[] _tvBufferedFrames;
     private bool _tvPicturesPending;
 
@@ -78,15 +79,55 @@ public sealed partial class RobotHeadView
         SizeChanged += (_, _) => { if (_tvState.Active) UpdateCamera(); };
     }
 
-    /// <summary>The backdrop TV screen in world coordinates, or null without a 3D stage or screen link.</summary>
-    private TvScreen FindTvScreen(string link)
+    /// <summary>The TV screen in world coordinates, or null without a 3D stage or screen link.</summary>
+    private TvScreen FindTvScreen(string link) => FindTvScreenSource(link).Screen;
+
+    private static readonly Dictionary<string, UrdfScene> TvPropScenes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The screen link's box in the backdrop, or else on the first placed prop that has it (such as the
+    /// Mobile Whiteboard's whiteboard_screen_link), with the URDF file it came from. A backdrop screen faces the
+    /// room; a prop's screen faces the prop's front (+X).</summary>
+    private (TvScreen Screen, string File) FindTvScreenSource(string link)
     {
-        if (_stageScene == null || _stageModel == null || string.IsNullOrWhiteSpace(link)) return null;
-        var points = _stageScene.GetWorldVisualBoundsPoints(new[] { link });
-        if (points.Count < 8) return null;
+        if (string.IsNullOrWhiteSpace(link)) return default;
+        foreach (var item in _timelinePropModels.Values)
+        {
+            if (!_timelineProps.Children.Contains(item.Model)) continue;
+            UrdfScene propScene;
+            lock (TvPropScenes)
+                if (!TvPropScenes.TryGetValue(item.Path, out propScene))
+                    TvPropScenes[item.Path] = propScene = UrdfScene.Load(item.Path, optimizeExterior: false);
+            var propCorners = propScene.GetWorldVisualBoundsPoints(new[] { link });
+            if (propCorners.Count < 8) continue;
+            var propTransform = item.Model.Transform;
+            return (TvScreen.FromBoxCorners(propCorners.Take(8).Select(propTransform.Transform).ToArray(), propTransform.Transform(new Point3D(100, 0, 0))), item.Path);
+        }
+        if (_stageScene == null || _stageModel == null) return default;
         var toWorld = _stageModel.Transform ?? Transform3D.Identity;
-        var viewer = toWorld.Transform(new Point3D(0, 0, 0));
-        return TvScreen.FromBoxCorners(points.Take(8).Select(toWorld.Transform).ToArray(), viewer);
+        var points = _stageScene.GetWorldVisualBoundsPoints(new[] { link });
+        if (points.Count >= 8)
+            return (TvScreen.FromBoxCorners(points.Take(8).Select(toWorld.Transform).ToArray(), toWorld.Transform(new Point3D(0, 0, 0))), _stageFile);
+        if (_stage?.Props == null || _stageProps == null || _stagePropRoot == null) return default;
+        foreach (var prop in _stage.Props)
+        {
+            string file;
+            try { file = prop.Resolve(_stagePropRoot); } catch (Exception ex) when (ex is IOException or InvalidDataException) { continue; }
+            UrdfScene scene;
+            lock (TvPropScenes)
+                if (!TvPropScenes.TryGetValue(file, out scene))
+                {
+                    try { scene = UrdfScene.Load(file, optimizeExterior: false); } catch (Exception ex) when (ex is IOException or System.Xml.XmlException or InvalidDataException) { scene = null; }
+                    TvPropScenes[file] = scene;
+                }
+            var corners = scene?.GetWorldVisualBoundsPoints(new[] { link });
+            if (corners == null || corners.Count < 8) continue;
+            var placement = new Transform3DGroup();
+            placement.Children.Add(UrdfStagePropModels.FloorPlacement(prop, scene.RootModel.Bounds, _stagePropRoot));
+            placement.Children.Add(_stageProps.Transform ?? Transform3D.Identity);
+            placement.Children.Add(toWorld);
+            return (TvScreen.FromBoxCorners(corners.Take(8).Select(placement.Transform).ToArray(), placement.Transform(new Point3D(100, 0, 0))), file);
+        }
+        return default;
     }
 
     internal bool HasTvScreen(string link) => FindTvScreen(link) != null;
@@ -128,15 +169,17 @@ public sealed partial class RobotHeadView
         return (camera - centre).Length < radius + .15;
     }
 
-    /// <summary>Detaching the robot also stops WPF re-rendering the 3D scene for servo updates while
-    /// the static backdrop is on screen, which frees the UI thread for video.</summary>
+    /// <summary>Keep DX11 robot resources resident while hidden, so TV Return does not rebuild
+    /// the robot. WPF still detaches the robot to avoid rendering servo changes behind the TV.</summary>
     private void SetRobotHidden(bool hidden)
     {
         if(VrEditorMode.Active)hidden=_beamHidesRobot;
+        _tvRobotHidden = hidden;
         if (_sceneLightingRoot == null || _presentationModel == null) return;
         bool present = _sceneLightingRoot.Children.Contains(_presentationModel);
-        if (hidden && present) { _tvRobotIndex = _sceneLightingRoot.Children.IndexOf(_presentationModel); _sceneLightingRoot.Children.Remove(_presentationModel); }
-        else if (!hidden && !present)
+        bool detach = hidden && (_dx11 == null || _bitmapCaptureDepth > 0);
+        if (detach && present) { _tvRobotIndex = _sceneLightingRoot.Children.IndexOf(_presentationModel); _sceneLightingRoot.Children.Remove(_presentationModel); }
+        else if (!detach && !present)
         {
             int index = _tvRobotIndex >= 0 && _tvRobotIndex <= _sceneLightingRoot.Children.Count ? _tvRobotIndex : _sceneLightingRoot.Children.Count;
             _sceneLightingRoot.Children.Insert(index, _presentationModel);
@@ -169,7 +212,32 @@ public sealed partial class RobotHeadView
         double left = projected.Min(p => p.X), top = projected.Min(p => p.Y);
         _tvFrame.Margin = new Thickness(left, top, 0, 0);
         _tvFrame.Width = Math.Max(1, projected.Max(p => p.X) - left); _tvFrame.Height = Math.Max(1, projected.Max(p => p.Y) - top);
+        var look = TvScreenShape.Read(FindTvScreenSource(_tvState.Front.Screen).File, _tvState.Front.Screen);
+        _tvFrame.Clip = TvMask(_tvFrame.Width, _tvFrame.Height, look.Exponent);
+        // The margin around a letterboxed picture: black on a TV, the board's white on a whiteboard.
+        if (_tvFrame.Background is not SolidColorBrush ground || ground.Color != Color.FromRgb(look.Red, look.Green, look.Blue))
+        { var brush = new SolidColorBrush(Color.FromRgb(look.Red, look.Green, look.Blue)); brush.Freeze(); _tvFrame.Background = brush; }
         _tvFrame.Opacity = _tvState.OverlayOpacity; _tvLayer.Visibility = Visibility.Visible;
+    }
+
+    private (double Width, double Height, double Exponent, Geometry Mask) _tvMask;
+    /// <summary>The screen's outline over the picture's frame: a superellipse for a rounded CRT face, none for a
+    /// square screen. Rebuilt only when the frame's size or the shape changes.</summary>
+    private Geometry TvMask(double width, double height, double exponent)
+    {
+        if (exponent <= 0) return null;
+        if (_tvMask.Mask != null && Math.Abs(_tvMask.Width - width) < .5 && Math.Abs(_tvMask.Height - height) < .5 && _tvMask.Exponent == exponent) return _tvMask.Mask;
+        const int points = 192;
+        var figure = new PathFigure { IsClosed = true, IsFilled = true };
+        for (int i = 0; i < points; i++)
+        {
+            double t = 2 * Math.PI * i / points, c = Math.Cos(t), s = Math.Sin(t);
+            var p = new Point(width / 2 * (1 + Math.Sign(c) * Math.Pow(Math.Abs(c), 2 / exponent)), height / 2 * (1 - Math.Sign(s) * Math.Pow(Math.Abs(s), 2 / exponent)));
+            if (i == 0) figure.StartPoint = p; else figure.Segments.Add(new LineSegment(p, true));
+        }
+        var mask = new PathGeometry(new[] { figure }); mask.Freeze();
+        _tvMask = (width, height, exponent, mask);
+        return mask;
     }
 
     /// <summary>Timeline-driven TV state. <paramref name="playing"/> and <paramref name="rate"/> follow the
@@ -344,7 +412,7 @@ public sealed partial class RobotHeadView
         return new
         {
             available, screenLink = front.Screen, active = _tvState.Active, weight = Math.Round(_tvState.Weight, 4), arrived = _tvState.Arrived,
-            robotHidden = _sceneLightingRoot != null && _presentationModel != null && !_sceneLightingRoot.Children.Contains(_presentationModel),
+            robotHidden = _presentationModel != null && _tvRobotHidden,
             screenMetres = screen == null ? null : new { width = Math.Round(screen.Width, 4), height = Math.Round(screen.Height, 4) },
             screenRect = rect, viewport = new { width = Math.Round(ActualWidth, 1), height = Math.Round(ActualHeight, 1) },
             units = "screenRect and viewport are WPF device-independent pixels (1/96 inch) of this URDF view"

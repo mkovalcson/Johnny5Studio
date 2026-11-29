@@ -44,7 +44,7 @@ internal sealed partial class UrdfScene
             var down = inverse == null ? new Vector3D(0,0,-1) : inverse.Transform(new Point3D(0,0,-1))-inverse.Transform(new Point3D());
             return new WeatheringWork(s.Geometry, Frozen(s.Geometry), s.Color, s.Specular, s.Shine, s.Rubber, s.Stainless, sites, down, s.WorkshopPart);
         }).ToArray();
-        var treads = new[] { _treadLeft, _treadRight }.Where(s => s != null).SelectMany(s => s.Layers)
+        var treads = new[] { _treadLeft, _treadRight }.Where(s => s != null).SelectMany(s => s.Layers).Where(l => l.Frames != null)
             .Select(l => l.Frames.Select(m => new WeatheringFrames(m, Frozen(m))).ToArray()).ToArray();
         return _weatheringSnapshot = new(surfaces, treads);
     }
@@ -120,6 +120,11 @@ internal sealed partial class UrdfScene
             }
             else if(gold&&!s.GoldProtected)
             { front=s.Front==null?null:UrdfWeathering.Gold;back=s.Back==null?null:UrdfWeathering.Gold; }
+            if (_curvedBodySurfaces.ContainsKey(s.Model))
+            {
+                _curvedBodySurfaces[s.Model] = geometry;
+                geometry = BodySurfaceGeometry(geometry);
+            }
             if(!ReferenceEquals(s.Model.Geometry,geometry))s.Model.Geometry=geometry;
             _originalMaterials[s.Model]=(front,back);
             if(!_highlightedVisuals.Contains(s.Model))
@@ -127,9 +132,8 @@ internal sealed partial class UrdfScene
         }
         if(prepared!=null)_weatheringGeometry=prepared.Geometry;
         _weatheringLevel=level;_goldJohnny=gold;
-        foreach(var side in new[]{_treadLeft,_treadRight})
-            if(side!=null)foreach(var layer in side.Layers)
-                if(layer.Index>=0)layer.Visual.Geometry=WeatheredTreadFrame(layer.Frames[layer.Index]);
+        UpdateFlexibleBellows();
+        RefreshDisplayTreadFrames();
     }
 
     private void CancelWeatheringPreparation()
@@ -147,6 +151,7 @@ internal sealed partial class UrdfScene
     internal Task RequestWeathering(int level, bool gold=false)
     {
         level=gold?0:Math.Clamp(level,0,3);
+        if (level > 0 && _treadFramesPending) return Task.CompletedTask;
         if(_weatheringRequested==(level,gold))return WeatheringPreparation;
         CancelWeatheringPreparation();
         if(_weatheringLevel==level&&_goldJohnny==gold)return WeatheringPreparation=Task.CompletedTask;

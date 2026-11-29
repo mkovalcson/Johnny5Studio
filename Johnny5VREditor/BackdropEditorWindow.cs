@@ -8,13 +8,14 @@ using System.Windows.Media;
 
 namespace ServoAnimator;
 
-internal sealed class BackdropEditorWindow : Window
+internal sealed partial class BackdropEditorWindow : Window
 {
     internal BackdropCommand Result { get; }
     private readonly List<Action> _commit = new();
-    internal BackdropEditorWindow(BackdropCommand initial, string root, bool backgroundOnly = false, bool scene = false)
+    internal BackdropEditorWindow(BackdropCommand initial, string root, bool backgroundOnly = false, bool scene = false, RobotHeadView source = null)
     {
         Result = BackdropCommand.Read(initial.ToJson()); Result.Background.Stage ??= new();
+        if (backgroundOnly) { BuildBackgroundOnly(root, source); return; }
         Title = scene ? "Scene settings" : "Background settings — background and 3D stage"; Width = 780; Height = 720;
         Background = new SolidColorBrush(Color.FromRgb(28, 34, 44)); Foreground = Brushes.WhiteSmoke;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -85,8 +86,15 @@ internal sealed class BackdropEditorWindow : Window
         stage.Children.Add(new TextBlock { Text = "Position/pan: metres. Heading/view yaw: degrees. +X is forward at heading 0; positive heading turns toward +Y (robot left). Robot Centric keeps robot size during stage zoom. Room Centric uses perspective and follows the robot near the side edges.", Foreground = Brushes.DarkSlateBlue, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
         var model = Fields(stage, Result.Background.Stage, "ModelFile");
         var chooseModel = new Button { Content = "Choose backdrop URDF…", Margin = new Thickness(0, 8, 0, 0) }; stage.Children.Add(chooseModel);
-        chooseModel.Click += (_, _) => { var picker = new Microsoft.Win32.OpenFileDialog { Filter = "URDF model|*.urdf", FileName = ConfigPathService.Resolve(root, model.Text),
-            InitialDirectory = Directory.Exists(ModelStorage.Folder(root, true)) ? ModelStorage.Folder(root, true) : root }; if (picker.ShowDialog(this) == true) model.Text = ConfigPathService.Reference(root, picker.FileName); };
+        chooseModel.Click += (_, _) =>
+        {
+            try
+            {
+                string selected = UrdfBackdropBrowser.Choose(this, root);
+                if (selected != null) model.Text = ConfigPathService.Reference(root, selected);
+            }
+            catch (Exception ex) { status.Text = ex.Message; }
+        };
         var frame = Tab("Robot framing");
         if (backgroundOnly) ((TabItem)tabs.Items[tabs.Items.Count - 1]).Visibility = Visibility.Collapsed;
         var includeFrame = new CheckBox { Content = "Apply these robot framing settings", Foreground = Brushes.Black, IsChecked = scene || Result.Framing != null, IsEnabled = !scene, Margin = new Thickness(0, 8, 0, 8) };

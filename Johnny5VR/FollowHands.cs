@@ -100,6 +100,8 @@ internal sealed class FollowHands
         for(int i=0;i<hands.Length;i++)
         {
             var hand=hands[i];
+            // Point and Fist hold the wrist straight (pitch 0); wrist roll keeps following the controller.
+            if(hand.Pose is Preset.Point or Preset.Fist)targets["B_WristPitch"+((mirrored?1-i:i)==0?"Left":"Right")]=BodyTrackingSolver.StraightWristPitchRadians;
             foreach(var control in Controls[mirrored?1-i:i])
             {
                 bool spread=control.Key.StartsWith("B_FingerSpread",StringComparison.Ordinal);

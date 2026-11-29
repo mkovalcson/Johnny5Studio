@@ -14,6 +14,7 @@ public partial class MainWindow
         var settings = new BeamCommand { Direction = beamIn ? BeamDirection.In : BeamDirection.Out, Sound = BeamCommand.NoSound, Rgb = false };
         _controllerBeamCommand = new ServoCommand { Servo = ServoNames.UrdfBeam, TextValue = settings.ToJson() };
         _controllerBeamClock.Restart(); AdvanceControllerBeam();
+        UrdfRenderLoop.Current.RequestFrame();
     }
     private void StopControllerBeam()
     {

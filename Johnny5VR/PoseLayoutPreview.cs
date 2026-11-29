@@ -23,9 +23,9 @@ internal static class PoseLayoutPreview
         var state=PoseWire.Read(reader)!;
         using var bounds=System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Diagnostics.Folder,"pose-control-bounds.json")));
         float floor=bounds.RootElement.GetProperty("RobotFloor").GetSingle();
-        float scale=settings.RobotHeightMetres/bounds.RootElement.GetProperty("RobotHeight").GetSingle();
+        float scale=1;
         state=state with{Appearance=0,Accessory=2,AppearanceBusy=false,Handles=state.Handles.Select(h=>h with{Anchor=new(h.Anchor.Y*scale,(h.Anchor.Z-floor)*scale,h.Anchor.X*scale-settings.Distance)}).ToArray()};
-        var pose=new RobotPoseInteraction{Enabled=true,State=state,RobotHeight=settings.RobotHeightMetres};
+        var pose=new RobotPoseInteraction{Enabled=true,State=state,RobotHeight=bounds.RootElement.GetProperty("RobotHeight").GetSingle()};
         pose.Step(Matrix4x4.CreateTranslation(eye),Matrix4x4.CreateTranslation(eye),false,true);
         var hover=pose.Visible.FirstOrDefault(t=>t.Control.Key=="Servo:B_ThumbCurlLeft");
         if(hover!=null)

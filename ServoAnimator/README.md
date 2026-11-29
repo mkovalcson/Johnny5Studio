@@ -2,7 +2,7 @@
 
 This solution contains the J5 Animation Editor, its regression checks and MediaPipe face-tracking helper. Current user instructions are in [the application README](ServoAnimator/README.md) and [Workflow Guides](ServoAnimator/Help/StepByStep.md). The sections below cover face-tracking setup and development details.
 
-From the repository’s `ServoAnimator` folder, open `ServoAnimatorFaceTracking.slnx` with the .NET 10 SDK installed, or build with `dotnet build ServoAnimatorFaceTracking.slnx -c Release`. The executable is `ServoAnimator/bin/Release/net10.0-windows/AnimationEditorPlayer.exe`. Configuration lives in the active `Config` folder.
+From `X:\Johnny5Studio\ServoAnimator`, open `ServoAnimatorFaceTracking.slnx` with the .NET 10 SDK installed, or build with `dotnet build ServoAnimatorFaceTracking.slnx -c Release`. The executable is `ServoAnimator/bin/Release/net10.0-windows/AnimationEditorPlayer.exe`. Configuration lives in the active `Config` folder.
 
 ## Meeting mode
 

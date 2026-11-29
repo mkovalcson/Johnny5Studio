@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -79,7 +79,7 @@ public partial class MainWindow
     {
         if (EditorApiEnabled.IsChecked != true) throw new InvalidOperationException("Codex connection is disabled.");
         if (request.Method == "get_state") return new { ok = true, state = EditorApiState() };
-        if (request.Method == "get_urdf") return new { ok = true, token = EditorApiToken(), urdf = EditorUrdfState() };
+        if (request.Method == "get_urdf") return new { ok = true, token = EditorApiToken(), urdf = EditorUrdfState(), diagnostics = EditorPreviewDiagnostics() };
         if (request.Method == "get_status") return new { ok = true, state = EditorApiStatus() };
         if (request.Method == "stream_deck_status") return StreamDeckPresence(request);
         if (request.Method == "get_collisions") return new { ok = true, collisions = EditorCollisionState() };
