@@ -17,7 +17,7 @@ internal sealed partial class ViewerWindow
         {
             if(closing||!settings.CleanOutputEnabled)return;
             var display=CleanOutputDisplay.Enumerate().FirstOrDefault(d=>d.Id==settings.CleanOutputDisplay);
-            if(display==null){DisableCleanOutput(true,"Clean Output display disconnected — application preview restored.");return;}
+            if(display==null){DisableCleanOutput(true,"Preview output display disconnected — application preview restored.");return;}
             if(cleanOutputWindow is {IsDisposed:false} output)
             {
                 changingCleanOutput=true;try{output.Place(display,settings.CleanOutputFullscreen,settings.CleanOutputWidth,settings.CleanOutputHeight);renderer?.ResizeCleanOutput(output.ClientSize.Width,output.ClientSize.Height);}finally{changingCleanOutput=false;}
@@ -43,20 +43,20 @@ internal sealed partial class ViewerWindow
                 cleanOutputWindow.ClientSizeChanged+=(_,_)=>
                 {
                     if(changingCleanOutput||closing||cleanOutputWindow is not {IsDisposed:false} output)return;
-                    try{renderer?.ResizeCleanOutput(output.ClientSize.Width,output.ClientSize.Height);}catch(Exception error){Diagnostics.Log(error);DisableCleanOutput(true,"Clean Output resize failed — preview restored.");}
+                    try{renderer?.ResizeCleanOutput(output.ClientSize.Width,output.ClientSize.Height);}catch(Exception error){Diagnostics.Log(error);DisableCleanOutput(true,"Preview output resize failed — preview restored.");}
                 };
-                cleanOutputWindow.FormClosed+=(_,_)=>{if(!changingCleanOutput&&!closing)DisableCleanOutput(true,"Clean Output closed — application preview restored.");};
+                cleanOutputWindow.FormClosed+=(_,_)=>{if(!changingCleanOutput&&!closing)DisableCleanOutput(true,"Preview output closed — application preview restored.");};
             }
             cleanOutputWindow.Place(display,settings.CleanOutputFullscreen,settings.CleanOutputWidth,settings.CleanOutputHeight);
             // This is deliberately not an owned form: minimizing the controls must not hide the output.
             cleanOutputWindow.Show();
             renderer.ConfigureCleanOutput(cleanOutputWindow.Handle,cleanOutputWindow.ClientSize.Width,cleanOutputWindow.ClientSize.Height,settings.CleanOutputWidth,settings.CleanOutputHeight);
             renderer.ConfigureOverlayCapture(settings.CleanOutputOverlays);
-            cleanOutputNotice.Text=$"Clean Output active on\n{display.Name} ({display.Device})\n\n{settings.CleanOutputWidth} × {settings.CleanOutputHeight}\nApplication preview is disabled.";
+            cleanOutputNotice.Text=$"Preview output active on\n{display.Name} ({display.Device})\n\n{settings.CleanOutputWidth} × {settings.CleanOutputHeight}\nApplication preview is disabled.";
             cleanOutputNotice.Visible=true;cleanOutputNotice.BringToFront();
-            status.Text=$"Clean Output · {display.Name} · {settings.CleanOutputWidth} × {settings.CleanOutputHeight} · {(display.Refresh>1?display.Refresh+" Hz":"refresh unknown")}";
+            status.Text=$"Preview output · {display.Name} · {settings.CleanOutputWidth} × {settings.CleanOutputHeight} · {(display.Refresh>1?display.Refresh+" Hz":"refresh unknown")}";
         }
-        catch(Exception error){Diagnostics.Log(error);DisableCleanOutput(true,"Clean Output could not start — application preview restored. "+error.Message);}
+        catch(Exception error){Diagnostics.Log(error);DisableCleanOutput(true,"Preview output could not start — application preview restored. "+error.Message);}
         finally{changingCleanOutput=false;}
     }
     private void DisableCleanOutput(bool save,string? message=null)
@@ -85,12 +85,12 @@ internal sealed partial class ViewerWindow
     private void OpenCleanOutputSettings()
     {
         if(cleanSettingsWindow is {IsDisposed:false}){cleanSettingsWindow.Activate();return;}
-        var window=new Form{Text="Clean Output",ClientSize=new(690,525),MinimumSize=new(600,500),StartPosition=FormStartPosition.CenterParent,BackColor=BackColor,ForeColor=ForeColor,Font=Font,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new(96,96)};
+        var window=new Form{Text="Preview Output Settings",ClientSize=new(690,525),MinimumSize=new(600,500),StartPosition=FormStartPosition.CenterParent,BackColor=BackColor,ForeColor=ForeColor,Font=Font,AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new(96,96)};
         cleanSettingsWindow=window;
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new(16),ColumnCount=2,RowCount=9};layout.ColumnStyles.Add(new(SizeType.Absolute,150));layout.ColumnStyles.Add(new(SizeType.Percent,100));
         foreach(int rowHeight in new[]{42,74,42,42,42,42,95,42})layout.RowStyles.Add(new(SizeType.Absolute,rowHeight));layout.RowStyles.Add(new(SizeType.Percent,100));window.Controls.Add(layout);
-        var enabled=new CheckBox{Text="Enable Clean Output",Checked=settings.CleanOutputEnabled,AutoSize=true};layout.Controls.Add(enabled,0,0);layout.SetColumnSpan(enabled,2);
-        var displays=new ComboBox{Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList};var refresh=new StudioDesktopButton{Text="Refresh displays",Dock=DockStyle.Bottom,Height=30};var displayHost=new Panel{Dock=DockStyle.Fill};displayHost.Controls.Add(displays);displayHost.Controls.Add(refresh);
+        var enabled=new CheckBox{Text="Enable Preview Output",Checked=settings.CleanOutputEnabled,AutoSize=true};layout.Controls.Add(enabled,0,0);layout.SetColumnSpan(enabled,2);
+        var displays=new StudioDesktopPickList{Dock=DockStyle.Fill};var refresh=new StudioDesktopButton{Text="Refresh displays",Dock=DockStyle.Bottom,Height=30};var displayHost=new Panel{Dock=DockStyle.Fill};displayHost.Controls.Add(displays);displayHost.Controls.Add(refresh);
         layout.Controls.Add(new Label{Text="Output display",AutoSize=true},0,1);layout.Controls.Add(displayHost,1,1);
         void RefreshDisplays()
         {
@@ -99,7 +99,7 @@ internal sealed partial class ViewerWindow
             if(displays.SelectedIndex<0&&string.IsNullOrEmpty(selected))displays.SelectedItem=displays.Items.Cast<CleanOutputDisplay>().FirstOrDefault(d=>!d.Primary)??displays.Items.Cast<CleanOutputDisplay>().FirstOrDefault();
         }
         RefreshDisplays();refresh.Click+=(_,_)=>RefreshDisplays();displays.DropDownWidth=900;
-        var mode=new ComboBox{Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList};mode.Items.AddRange(["Windowed","Borderless fullscreen"]);mode.SelectedIndex=settings.CleanOutputFullscreen?1:0;
+        var mode=new StudioDesktopPickList{Dock=DockStyle.Fill};mode.Items.AddRange(["Windowed","Borderless fullscreen"]);mode.SelectedIndex=settings.CleanOutputFullscreen?1:0;
         layout.Controls.Add(new Label{Text="Output mode",AutoSize=true},0,2);layout.Controls.Add(mode,1,2);
         var width=new NumericUpDown{Minimum=320,Maximum=7680,Increment=16,Value=Math.Clamp(settings.CleanOutputWidth,320,7680),Dock=DockStyle.Fill};
         var height=new NumericUpDown{Minimum=180,Maximum=4320,Increment=16,Value=Math.Clamp(settings.CleanOutputHeight,180,4320),Dock=DockStyle.Fill};
@@ -109,7 +109,7 @@ internal sealed partial class ViewerWindow
         var actions=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};var close=new StudioDesktopButton{Text="Close",AutoSize=true};var applyOutput=new StudioDesktopButton{Text="Apply output",AutoSize=true};actions.Controls.Add(close);actions.Controls.Add(applyOutput);layout.Controls.Add(actions,0,7);layout.SetColumnSpan(actions,2);
         close.Click+=(_,_)=>window.Close();applyOutput.Click+=(_,_)=>
         {
-            if(enabled.Checked&&displays.SelectedItem is not CleanOutputDisplay){MessageBox.Show(window,"Select an available output display.","Clean Output");return;}
+            if(enabled.Checked&&displays.SelectedItem is not CleanOutputDisplay){MessageBox.Show(window,"Select an available output display.","Preview Output Settings");return;}
             settings.CleanOutputEnabled=enabled.Checked;if(displays.SelectedItem is CleanOutputDisplay selected)settings.CleanOutputDisplay=selected.Id;
             settings.CleanOutputFullscreen=mode.SelectedIndex==1;settings.CleanOutputWidth=(int)width.Value;settings.CleanOutputHeight=(int)height.Value;settings.CleanOutputOverlays=overlays.Checked;
             ApplyCleanOutput();enabled.Checked=settings.CleanOutputEnabled;try{SaveCleanOutputSettings();}catch(Exception error){Fail(error);}

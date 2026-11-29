@@ -1,6 +1,6 @@
 # Clean Output VR overlays — 2026-11-09
 
-Open Clean Output… in the Player sidebar, check Include VR overlays (menus, editor and glove displays), and click Apply output. The choice is saved as CleanOutputOverlays in Settings/viewer.json. It defaults off, preserving scene-only captures until enabled. Clean Output itself must also be enabled, and VR must be running for the overlays to be visible.
+In the VR Player, open Tools → Preview Output Settings…, check Include VR overlays (menus, editor and glove displays), and click Apply output. The choice is saved as CleanOutputOverlays in Settings/viewer.json. It defaults off, preserving scene-only captures until enabled. Preview Output itself must also be enabled, and VR must be running for the overlays to be visible.
 
 The capture includes the application's currently visible VR overlays: task/Selections menus and cursors, the floating editor workspace including its captured popups, pose labels/range dial/appearance controls, glove LCDs, transport, calibration and Follow status. Hidden panels stay hidden. SteamVR's dashboard and overlays owned by other applications are not included. The regular main-window preview remains disabled while Clean Output is active.
 

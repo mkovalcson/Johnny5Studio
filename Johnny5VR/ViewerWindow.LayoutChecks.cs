@@ -23,28 +23,85 @@ internal sealed partial class ViewerWindow
             window.Scale(new SizeF(factor,factor));
             foreach(var (control,font) in fonts)
                 control.Font=new Font(font.FontFamily,font.Size*factor,font.Style);
-            window.layoutCheckDpi=dpi;window.menuLayoutReady=true;
+            window.layoutCheckDpi=dpi;
+            // The physical screen caps Form height at large simulated DPI values.
+            // Size the layout surface directly to test a supported logical client area.
+            window.desktopShell.Dock = DockStyle.None;
+            window.desktopShell.Size = new(window.MenuPixels(1280), window.MenuPixels(900));
             window.ResumeLayout(true);window.PerformLayout();
             foreach(int logicalWidth in new[]{280,380,600})
             {
                 window.workspace.SplitterDistance=window.MenuPixels(logicalWidth);
-                window.PerformLayout();window.ResizeMenuControls();window.PerformLayout();
+                window.PerformLayout();
                 window.VerifyFixedControls();
-                foreach(var button in Descendants(window).OfType<Button>())
+                foreach (var (_, page) in window.desktopTabs)
                 {
-                    var preferred=button.GetPreferredSize(new Size(button.Width,0));
-                    Check(button.Height>=preferred.Height-1,$"{dpi} DPI: button height clips '{button.Text}' ({button.Height} < {preferred.Height})");
+                    window.SelectDesktopTab(page);
+                    window.PerformLayout();
+                    Check(!page.AutoScroll, $"{dpi} DPI: desktop tab scrolls");
+                    foreach (var control in page.Controls.Cast<Control>())
+                    {
+                        Check(control.Visible && page.ClientRectangle.Contains(control.Bounds),
+                            $"{dpi} DPI: tab control clipped: {control.Text} {control.Bounds} within {page.ClientRectangle}");
+                        if (control is Button button)
+                            Check(button.Height >= button.Font.Height + window.MenuPixels(9),
+                                $"{dpi} DPI: button text clips '{button.Text}'");
+                    }
+                    window.VerifyFixedControls();
                 }
-                foreach(Panel field in window.sidebar.Controls.OfType<Panel>().Where(c=>Equals(c.Tag,"field")))
-                {
-                    var label=field.Controls[0];var input=field.Controls[1];
-                    Check(!label.Bounds.IntersectsWith(input.Bounds),$"{dpi} DPI: field label overlaps numeric input");
-                    Check(field.ClientRectangle.Contains(input.Bounds),$"{dpi} DPI: numeric input clipped");
-                }
-                foreach(var control in Descendants(window.workspace.Panel2).Where(c=>c.Parent!=null && (c is System.Windows.Forms.Button || c is ComboBox || c is TableLayoutPanel)))
-                    Check(control.Parent!.ClientRectangle.Contains(control.Bounds),$"{dpi} DPI: playback control outside its panel: {control.GetType().Name} '{control.Text}' {control.Bounds} in {control.Parent.ClientRectangle}");
+                window.ToggleDesktopDiagnostics();
+                window.PerformLayout();
+                Check(window.controllerReadout.Visible &&
+                    window.diagnosticsPanel.ClientRectangle.Contains(window.controllerReadout.Bounds),
+                    $"{dpi} DPI: diagnostics text is clipped");
+                window.VerifyFixedControls();
+                window.ToggleDesktopDiagnostics();
+                window.SelectDesktopTab(window.desktopTabs[0].Page);
                 int logicalSaved=(int)Math.Round(window.workspace.SplitterDistance*96.0/window.MenuDpi);
                 Check(Math.Abs(logicalSaved-logicalWidth)<=1,$"{dpi} DPI: saved sidebar width is not logical");
+            }
+            if (dpi == 96)
+            {
+                string configRoot = Diagnostics.Folder;
+                var folders = new[] { "Johnny5LowPoly", "Johnny5FullBody", "Johnny5Head", "Johnny5Mix", "MediumWeight" };
+                var modelPaths = folders.Select(folder => Path.Combine(configRoot, "Models", "Robots", folder, "johnny5_head.urdf")).ToArray();
+                var names = new[] { "Early LowPoly", "Full Detail", "Head Only", "Light Weight", "Medium Weight" };
+                var models = modelPaths.Select(file => new ServoAnimator.RobotModelChoice(ServoAnimator.ModelLocations.RobotName(configRoot, file), file)).ToArray();
+                Check(models.Select(model => model.Name).SequenceEqual(names), "Robot names match the Desktop Editor");
+                Check(ViewerSettings.SelectInstalledRobot(configRoot, new ViewerSettings().Robot, models)?.Name == "Light Weight",
+                    "A fresh Player starts with Light Weight");
+                Check(ViewerSettings.SelectInstalledRobot(configRoot, modelPaths[1], models)?.Name == "Full Detail",
+                    "An explicit saved robot is preserved");
+                Check(ViewerSettings.SelectInstalledRobot(configRoot, "", [models[0], models[1], models[2]])?.Name == "Full Detail",
+                    "A Config without Light Weight still chooses a full-body model");
+                window.library = [new("movie.json", "Demo Movie", true, ""), new("sequence.json", "TipToe Demo", false, "")];
+                window.FillLibrary();
+                Check(window.libraryPick.Items.OfType<LibraryEntry>().Single().Movie, "Movies shows the movie titles");
+                window.libraryType.SelectedIndex = 1;
+                Check(window.libraryPick.Items.OfType<LibraryEntry>().Single().Name == "TipToe Demo", "Sequences shows the sequence titles");
+                foreach (string name in names) window.robot.Items.Add(name);
+                window.robot.SelectedItem = "Light Weight";
+                window.backdrop.Items.Add("Matrix Construct");
+                window.backdrop.SelectedIndex = 0;
+            }
+            if(dpi == 96)
+            {
+                window.desktopShell.Size = new(1000, 680);
+                window.PerformLayout();
+                window.ToggleDesktopDiagnostics();
+                foreach (var (_, page) in window.desktopTabs)
+                {
+                    window.SelectDesktopTab(page);
+                    window.PerformLayout();
+                    Check(page.Controls.Cast<Control>().All(control => page.ClientRectangle.Contains(control.Bounds)),
+                        "Minimum window size must show every tab control with Diagnostics open");
+                    window.VerifyFixedControls();
+                }
+                window.ToggleDesktopDiagnostics();
+                window.SelectDesktopTab(window.desktopTabs[0].Page);
+                window.desktopShell.Size = new(1280, 900);
+                window.workspace.SplitterDistance = 330;
+                window.PerformLayout();
             }
             if(dpi is 96 or 192)
             {

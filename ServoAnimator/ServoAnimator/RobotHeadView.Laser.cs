@@ -23,6 +23,7 @@ public sealed partial class RobotHeadView
     {
         if (_scene == null || !_scene.HasLaser || _scene.LaserHidden == hidden) return;
         _scene.SetLaserHidden(hidden);
+        RefreshCollisionState(allowThrottle: true);
     }
 
     /// <summary>Show the toolbox (true) or the laser (false) on the laser's hinge (no-op without a toolbox).</summary>
@@ -30,6 +31,7 @@ public sealed partial class RobotHeadView
     {
         if (_scene == null || !_scene.HasToolbox || _scene.ToolboxShown == shown) return;
         _scene.SetToolboxShown(shown);
+        RefreshCollisionState(allowThrottle: true);
     }
 
     internal bool HasLaser => _scene?.HasLaser == true;

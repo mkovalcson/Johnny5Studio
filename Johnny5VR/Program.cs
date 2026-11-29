@@ -37,6 +37,7 @@ internal static class Program
             if(args.Contains("--glove-preview")){ApplicationConfiguration.Initialize();GloveChecks.Preview();return 0;}
             var settings=ViewerSettings.Load();
             int configIndex=Array.IndexOf(args,"--config");if(configIndex>=0&&configIndex+1<args.Length)settings.ConfigFolder=Path.GetFullPath(args[configIndex+1]);
+            settings.ResolveInstalledRobot();
             if(args.Contains("--check")){Diagnostics.Check(settings);return 0;}
             if(args.Contains("--tv-check")){ApplicationConfiguration.Initialize();TvChecks.Run(settings);return 0;}
             int replayIndex=Array.IndexOf(args,"--replay-tracking");

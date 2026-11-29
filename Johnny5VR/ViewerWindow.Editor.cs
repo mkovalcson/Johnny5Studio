@@ -35,7 +35,7 @@ internal sealed partial class ViewerWindow
             string built=Path.GetFullPath(Path.Combine(home,"..","Johnny5VREditor","bin",configuration,"net10.0-windows","AnimationEditorPlayer.exe"));
             if (File.Exists(built)) return built;
         }
-        string version=typeof(ViewerWindow).Assembly.GetName().Version!.ToString(3);
+        string version=AppVersion;
         return new[]{bundle,Path.Combine(home,"packaging","editor-"+version,"AnimationEditorPlayer.exe")}.FirstOrDefault(File.Exists);
     }
     private Task OpenEditor()=>editorOpening is {IsCompleted:false}?editorOpening:editorOpening=OpenEditorCore();
@@ -46,8 +46,8 @@ internal sealed partial class ViewerWindow
         try
         {
             waitingForEditorClose=false;
-            if(editor is {Process.HasExited:false}&&!string.Equals(Path.GetFullPath(config.Text),editor.Config,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Close the VR editor and resolve its save dialogs before changing Config folders.");
-            if(!string.Equals(Path.GetFullPath(config.Text),settings.ConfigFolder,StringComparison.OrdinalIgnoreCase))await LoadScene();
+            if(editor is {Process.HasExited:false}&&!string.Equals(Path.GetFullPath(configFolder),editor.Config,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Close the VR editor and resolve its save dialogs before changing Config folders.");
+            if(!string.Equals(Path.GetFullPath(configFolder),settings.ConfigFolder,StringComparison.OrdinalIgnoreCase))await LoadScene();
             if(editor==null||editor.Process.HasExited)
             {
                 editor?.Dispose();lastEditorFrame=null;editorResources=null;editorReady=false;
@@ -58,11 +58,11 @@ internal sealed partial class ViewerWindow
                 editor.Process.Exited+=(_,_)=>
                 {
                     if(IsDisposed||!IsHandleCreated)return;
-                    BeginInvoke(new Action(()=>{config.ReadOnly=false;if(browseConfig!=null)browseConfig.Enabled=true;UseStandalone();if(waitingForEditorClose){waitingForEditorClose=false;Close();}}));
+                    BeginInvoke(new Action(()=>{if(browseConfig!=null)browseConfig.Enabled=true;UseStandalone();if(waitingForEditorClose){waitingForEditorClose=false;Close();}}));
                 };
             }
             player.Stop();environmentVideo.Stop();effectAudio.Dispose();previewEffects=null;editor.Active=true;editorMode=true;editorReady=false;
-            config.ReadOnly=true;if(browseConfig!=null)browseConfig.Enabled=false;
+            if(browseConfig!=null)browseConfig.Enabled=false;
             status.Text="Preparing VR Editor — loading scene and controls…";
             var opening=editor;long deadline=Environment.TickCount64+180000;
             while(true)

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Media.Imaging;
 
 namespace ServoAnimator
@@ -13,7 +13,7 @@ namespace ServoAnimator
             // applied before StartupUri creates the main window.
             ThemeManager.LoadAndApply();
             var icon = BitmapFrame.Create(new Uri(
-                "pack://application:,,,/AnimationEditorPlayer;component/Assets/AppIcon/animation-editor.ico",
+                "pack://application:,,,/AnimationEditorPlayer;component/Assets/AppIcon/vr-editor.ico",
                 UriKind.Absolute));
             icon.Freeze();
             // All editor windows, including code-created dialogs and the undocked

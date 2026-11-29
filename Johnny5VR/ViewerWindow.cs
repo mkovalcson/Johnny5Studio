@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+using ServoAnimator;
+using System.Diagnostics;
 using Microsoft.Win32;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -7,22 +8,21 @@ namespace Johnny5VR;
 
 internal sealed partial class ViewerWindow:Form
 {
+    private static string AppVersion => typeof(ViewerWindow).Assembly.GetName().Version!.ToString(3);
     private ViewerSettings settings;
     private readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=StudioDesktopTheme.Input,TabStop=true};
-    private readonly FlowLayoutPanel sidebar=new(){Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new(16)};
     private readonly Label status=new(){Dock=DockStyle.Bottom,Height=54,Padding=new(12,8,8,4),AutoEllipsis=true};
     private readonly TextBox controllerReadout=new(){Dock=DockStyle.Bottom,Height=65,Multiline=true,ReadOnly=true,BorderStyle=BorderStyle.None,
         BackColor=StudioDesktopTheme.Status,ForeColor=StudioDesktopTheme.Secondary,ScrollBars=ScrollBars.Vertical,
         Text="Controller input values will appear here when VR starts."};
-    private readonly ComboBox inputMode=new(){Width=265,DropDownStyle=ComboBoxStyle.DropDownList};
+    private readonly StudioDesktopPickList inputMode=new(){Width=265};
     private readonly bool inputModeAtLaunch;
     private readonly SplitContainer workspace=new(){Dock=DockStyle.Fill,Width=1280,Height=900,Orientation=Orientation.Vertical,
         SplitterWidth=8,FixedPanel=FixedPanel.Panel1,Panel1MinSize=280,Panel2MinSize=300,SplitterDistance=380};
-    private bool resizingMenu, menuLayoutReady;
-    private readonly TextBox config=new(){Width=265};
+    private string configFolder;
     private Button? browseConfig;
-    private readonly ComboBox robot=new(){Width=265,DropDownStyle=ComboBoxStyle.DropDownList};
-    private readonly ComboBox backdrop=new(){Width=265,DropDownStyle=ComboBoxStyle.DropDownList};
+    private readonly StudioDesktopPickList robot=new(){Width=265};
+    private readonly StudioDesktopPickList backdrop=new(){Width=265};
     private readonly NumericUpDown distance=Number(.5m,15,2.5m,.25m),horizontal=Number(-15,15,0,.25m),heading=Number(-180,180,0,5);
     private readonly NumericUpDown walkSpeed=Number(.2m,3,1.2m,.1m),snapAngle=Number(15,90,30,15);
     private readonly CheckBox locomotionEnabled=new(){Text="Index controller movement",AutoSize=true,Checked=true};
@@ -47,8 +47,8 @@ internal sealed partial class ViewerWindow:Form
     private bool smokeReady;
     private PlaybackPlayer player=new();
     private LibraryEntry[] library=[];
-    private readonly ComboBox libraryType=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=110};
-    private readonly ComboBox libraryPick=new(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};
+    private readonly StudioDesktopPickList libraryType=new(){Width=110};
+    private readonly StudioDesktopPickList libraryPick=new(){Dock=DockStyle.Fill};
     private readonly Label playbackStatus=new(){Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
     private bool loadingShow;
     private string playbackWarnings="";
@@ -62,73 +62,27 @@ internal sealed partial class ViewerWindow:Form
     internal ViewerWindow(ViewerSettings initial,bool smoke=false,bool editorSmoke=false,bool effectsSmoke=false,bool openEditor=false,bool layoutCheckOnly=false)
     {
         SuspendLayout();
+        Icon=new Icon(typeof(ViewerWindow),"vr-player.ico");
         this.editorSmoke=editorSmoke;
         this.effectsSmoke=effectsSmoke;
-        this.smoke=smoke;settings=initial;inputModeAtLaunch=initial.UseSteamVrBindings;
+        this.smoke=smoke;settings=initial;configFolder=initial.ConfigFolder;inputModeAtLaunch=initial.UseSteamVrBindings;
         useSavedScene.Checked=initial.UseSavedPlaybackScene;
-        Text="J5 Studio VR Player · 0.9.0";ClientSize=new(1280,900);MinimumSize=new(1000,680);StartPosition=FormStartPosition.CenterScreen;
+        Text=$"J5 Studio VR Player · {AppVersion}";ClientSize=new(1280,900);MinimumSize=new(1000,680);StartPosition=FormStartPosition.CenterScreen;
         Font=new("Segoe UI",10);BackColor=StudioDesktopTheme.Background;ForeColor=StudioDesktopTheme.Text;KeyPreview=true;
-        var sideHost=new Panel{Dock=DockStyle.Fill,BackColor=StudioDesktopTheme.Panel};
-        var vrControls=new Panel{Dock=DockStyle.Bottom,Height=222,Padding=new(16,6,16,6)};
-        var transport=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=7,Margin=Padding.Empty};
-        foreach(int height in new[]{44,8,42,8,34,8,62})transport.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
-        transport.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        start.Dock=DockStyle.Fill;stop.Dock=DockStyle.Fill;performance.Dock=DockStyle.Fill;performance.AutoSize=false;performance.MaximumSize=Size.Empty;
-        start.Margin=stop.Margin=performance.Margin=Padding.Empty;
-        transport.Controls.Add(start,0,2);transport.Controls.Add(stop,0,4);transport.Controls.Add(performance,0,6);vrControls.Controls.Add(transport);
-        sideHost.Controls.Add(sidebar);sideHost.Controls.Add(vrControls);
-        workspace.Panel1.Controls.Add(sideHost);workspace.Panel2.Controls.Add(viewport);workspace.BackColor=StudioDesktopTheme.Divider;
-        BuildPlaybackControls();
-        workspace.Panel1.BackColor=StudioDesktopTheme.Panel;workspace.Panel2.BackColor=StudioDesktopTheme.Panel;
-        workspace.SplitterDistance=initial.MenuWidth;
-        var statusHost=new Panel{BackColor=StudioDesktopTheme.Status,Dock=DockStyle.Bottom,Height=136,Padding=new(12,6,12,8)};
-        var statusTitle=new Label{Text="Status and controller input",Dock=DockStyle.Top,Height=22,Font=new(Font,FontStyle.Bold)};
-        status.Dock=DockStyle.Top;status.Height=38;status.Padding=Padding.Empty;controllerReadout.Dock=DockStyle.Fill;
-        statusHost.Controls.Add(controllerReadout);statusHost.Controls.Add(status);statusHost.Controls.Add(statusTitle);
-        Controls.Add(workspace);Controls.Add(statusHost);
-        AddLabel("JOHNNY 5 VR",17,true);AddLabel("Standalone scene viewer",10);
-        AddLabel("Shared Config folder",10,true);sidebar.Controls.Add(config);config.Text=settings.ConfigFolder;
-        var browse=Button("Choose Config folder…",()=>
-        {
-            using var dialog=new FolderBrowserDialog{SelectedPath=config.Text,Description="Select the Animation Editor's Config folder"};
-            if(dialog.ShowDialog(this)==DialogResult.OK){config.Text=dialog.SelectedPath;ScanAssets();ScanLibrary();}
-        });sidebar.Controls.Add(browse);browseConfig=browse;
-        sidebar.Controls.Add(Button("Open J5 Studio VR Editor",()=>_=OpenEditor()));
-        sidebar.Controls.Add(Button("Standalone playback",UseStandalone));
-        sidebar.Controls.Add(Button("Laser Range setup…",OpenArcadeSettings));
-        sidebar.Controls.Add(Button("Laser Range · VR game",()=>{BuildArcadeMenu();vr?.Menu?.Navigation.Open();}));
-        AddLabel("Robot",10,true);sidebar.Controls.Add(robot);AddLabel("3D backdrop",10,true);sidebar.Controls.Add(backdrop);
-        sidebar.Controls.Add(useSavedScene);
-        AddLabel("Placement",12,true);
-        Field("Distance in front (metres)",distance);Field("Left / right (metres)",horizontal);Field("Scene heading (degrees)",heading);
-        distance.Value=(decimal)settings.Distance;horizontal.Value=(decimal)settings.Horizontal;heading.Value=Math.Clamp((decimal)settings.Heading,-180,180);
-        grid.Checked=settings.FloorGrid;sidebar.Controls.Add(grid);
-        AddLabel("Index controllers",11,true);sidebar.Controls.Add(locomotionEnabled);
-        inputMode.Items.AddRange(["Direct Index input","SteamVR action bindings"]);inputMode.SelectedIndex=initial.UseSteamVrBindings?1:0;sidebar.Controls.Add(inputMode);
-        inputMode.SelectedIndexChanged+=(_,_)=>{status.Text="Input mode changes require Save settings, then close and reopen the viewer.";};
-        Field("Walk speed (metres/sec)",walkSpeed);Field("Snap turn (degrees)",snapAngle);
-        walkSpeed.Value=(decimal)settings.MoveSpeed;snapAngle.Value=(decimal)settings.SnapTurnDegrees;locomotionEnabled.Checked=settings.ControllerLocomotion;
-        locomotionEnabled.CheckedChanged+=(_,_)=>ConfigureNavigation();walkSpeed.ValueChanged+=(_,_)=>ConfigureNavigation();snapAngle.ValueChanged+=(_,_)=>ConfigureNavigation();
-        sidebar.Controls.Add(Button("Reset VR position",()=>{vr?.ResetPosition();status.Text="VR movement reset to the starting position.";}));
-        sidebar.Controls.Add(Button("Follow settings…",OpenFollowSettings));
-        sidebar.Controls.Add(Button("Controller feedback…",OpenControllerFeedback));
-        sidebar.Controls.Add(Button("Clean Output…",OpenCleanOutputSettings));
-        InitializeCleanOutput();
-        apply.Width=125;save.Width=125;
-        var row=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,8));row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-        apply.Dock=save.Dock=DockStyle.Fill;apply.Margin=save.Margin=Padding.Empty;
-        row.Controls.Add(apply,0,0);row.Controls.Add(save,2,0);transport.Controls.Add(row,0,0);
-        sidebar.Controls.Add(Button("Reset desktop view",ResetCamera));
-        AddLabel("Drag the vertical divider to resize this menu. Save settings remembers its width.",9);
-        AddLabel("Desktop controls",11,true);AddLabel("Drag: orbit · Right-drag: pan\nWheel: zoom · WASD: move view\nR: reset view · Esc: stop VR",10);
-        AddLabel("Index: left stick walks / strafes in your viewing direction. Right stick snaps left / right. Release the right stick between turns. Physical movement still works. Virtual walls do not block movement.",9);
-        AddLabel("Robot and backdrop files are read only. Save settings writes only to Johnny5VR/Settings.",9);
-        apply.Accent=start.Accent=true;
+        distance.Value = (decimal)settings.Distance;
+        horizontal.Value = (decimal)settings.Horizontal;
+        heading.Value = Math.Clamp((decimal)settings.Heading, -180, 180);
+        grid.Checked = settings.FloorGrid;
+        walkSpeed.Value = (decimal)settings.MoveSpeed;
+        snapAngle.Value = (decimal)settings.SnapTurnDegrees;
+        locomotionEnabled.Checked = settings.ControllerLocomotion;
+        BuildDesktopLayout();
         StudioDesktopTheme.Apply(this);
-        controllerReadout.BackColor=StudioDesktopTheme.Status;controllerReadout.ForeColor=StudioDesktopTheme.Secondary;
-        sidebar.SizeChanged+=(_,_)=>ResizeMenuControls();
-        workspace.SplitterMoved+=(_,_)=>ResizeMenuControls();
+        controllerReadout.BackColor = StudioDesktopTheme.Status;
+        locomotionEnabled.CheckedChanged += (_, _) => ConfigureNavigation();
+        walkSpeed.ValueChanged += (_, _) => ConfigureNavigation();
+        snapAngle.ValueChanged += (_, _) => ConfigureNavigation();
+        InitializeCleanOutput();
         apply.Click+=async (_,_)=>await LoadScene();save.Click+=(_,_)=>Save();start.Click+=(_,_)=>StartVr();stop.Click+=(_,_)=>StopVr();
         viewport.Resize+=(_,_)=>{if(renderer!=null&&viewport.Width>0&&viewport.Height>0&&!closing)try{renderer.Resize(viewport.Width,viewport.Height);}catch(Exception ex){Fail(ex);}};
         viewport.MouseDown+=(_,e)=>{mouse=e.Location;viewport.Focus();viewport.Capture=true;};
@@ -161,8 +115,6 @@ internal sealed partial class ViewerWindow:Form
         // does not scale hand-built WinForms controls or their absolute table rows.
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
-        Load+=(_,_)=>{menuLayoutReady=true;ResizeMenuControls();};
-        DpiChanged+=(_,_)=>BeginInvoke(new Action(ResizeMenuControls));
         ResumeLayout(true);
         FormClosed+=(_,_)=>environmentVideo.Dispose();
         Shown+=async (_,_)=>
@@ -194,14 +146,14 @@ internal sealed partial class ViewerWindow:Form
         var choose=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
         choose.RowStyles.Add(new(SizeType.Percent,100));
         choose.ColumnStyles.Add(new(SizeType.Absolute,115));choose.ColumnStyles.Add(new(SizeType.Percent,100));choose.ColumnStyles.Add(new(SizeType.Absolute,80));
-        libraryType.Items.AddRange(["Movies","Sequences"]);libraryType.SelectedIndex=0;libraryType.Dock=DockStyle.Fill;
+        libraryType.Items.AddRange(["Movies","Sequences"]);libraryType.SelectedIndex=0;libraryType.Dock=DockStyle.Fill;libraryType.AccessibleName="Playback type";
         libraryType.SelectedIndexChanged+=(_,_)=>FillLibrary();
         var load=Button("Load",()=>{if(libraryPick.SelectedItem is LibraryEntry e)_=LoadShow(e);});load.Dock=DockStyle.Fill;
         choose.Controls.Add(libraryType,0,0);choose.Controls.Add(libraryPick,1,0);choose.Controls.Add(load,2,0);
         var buttons=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
         buttons.RowStyles.Add(new(SizeType.Percent,100));
         for(int i=0;i<4;i++)buttons.ColumnStyles.Add(new(SizeType.Percent,25));
-        playButton=Button("Play / Pause",()=>PlaybackAction(player.Toggle));playButton.Width=120;
+        var play=(StudioDesktopButton)Button("Play",()=>PlaybackAction(player.Toggle));play.Accent=true;playButton=play;
         var stopPlayback=Button("Stop",()=>PlaybackAction(()=>{player.Stop();scene?.Rig?.Reset();}));stopPlayback.Width=70;
         var next=Button("Next",()=>PlaybackAction(player.Next));next.Width=70;
         var refresh=Button("Refresh",ScanLibrary);
@@ -213,7 +165,7 @@ internal sealed partial class ViewerWindow:Form
     {
         try
         {
-            var errors=new List<string>();library=PlaybackLibrary.Scan(config.Text,errors);FillLibrary();
+            var errors=new List<string>();library=PlaybackLibrary.Scan(configFolder,errors);FillLibrary();
             if(errors.Count>0){Directory.CreateDirectory(Diagnostics.Folder);File.WriteAllLines(Path.Combine(Diagnostics.Folder,"library-scan.txt"),errors);status.Text=$"Library scanned; {errors.Count} unreadable files listed in Diagnostics/library-scan.txt.";}
             BuildVrHome();
         }
@@ -221,6 +173,7 @@ internal sealed partial class ViewerWindow:Form
     }
     private void FillLibrary()
     {
+        libraryPick.AccessibleName=libraryType.SelectedIndex==0?"Movie":"Sequence";
         var selected=(libraryPick.SelectedItem as LibraryEntry)?.File;libraryPick.Items.Clear();
         libraryPick.Items.AddRange(library.Where(e=>e.Movie==(libraryType.SelectedIndex==0)).Cast<object>().ToArray());
         libraryPick.SelectedItem=libraryPick.Items.Cast<LibraryEntry>().FirstOrDefault(e=>e.File==selected);
@@ -234,7 +187,7 @@ internal sealed partial class ViewerWindow:Form
         vr?.Menu?.Set("Loading…",[new("Close menu",()=>vr?.Menu?.Navigation.Close())],entry.Name);
         try
         {
-            string folder=Path.GetFullPath(config.Text);
+            string folder=Path.GetFullPath(configFolder);
             if(!string.Equals(folder,Path.GetFullPath(settings.ConfigFolder),StringComparison.OrdinalIgnoreCase))
             {
                 await LoadScene();
@@ -318,65 +271,40 @@ internal sealed partial class ViewerWindow:Form
         menu.Set(movies?"Movies":"Sequences",rows.ToArray(),"Library: "+settings.ConfigFolder+"\nSelect a title to load it, then choose Play. Movement pauses while this menu is open.");
     }
     private static NumericUpDown Number(decimal min,decimal max,decimal value,decimal step)=>new(){Minimum=min,Maximum=max,Value=value,Increment=step,DecimalPlaces=2,Width=108};
-    private void Field(string text,Control control)
-    {
-        var field=new Panel{Width=265,Height=38,Margin=new(0,2,0,4),Tag="field"};
-        field.Controls.Add(new Label{Text=text,AutoSize=false,Width=163,Height=30,TextAlign=ContentAlignment.MiddleLeft,Font=new(Font.FontFamily,9)});
-        control.Width=100;control.Location=new(163,3);field.Controls.Add(control);sidebar.Controls.Add(field);
-    }
     private int MenuDpi => layoutCheckDpi ?? DeviceDpi;
     private int MenuPixels(int logical) => (int)Math.Round(logical * MenuDpi / 96.0);
-    private void ResizeMenuControls()
-    {
-        if(!menuLayoutReady||resizingMenu)return;resizingMenu=true;sidebar.SuspendLayout();
-        try
-        {
-            int width=Math.Max(MenuPixels(230),sidebar.ClientSize.Width-sidebar.Padding.Horizontal-MenuPixels(8));
-            foreach(Control control in sidebar.Controls)
-            {
-                if(control is Label label){label.MaximumSize=new(width,0);continue;}
-                if(control is CheckBox check){check.MaximumSize=new(width,0);continue;}
-                control.Width=width;
-                if(control is Button button)
-                    button.Height=Math.Max(MenuPixels(34),button.GetPreferredSize(new Size(width,0)).Height);
-                if(control is Panel field&&Equals(field.Tag,"field"))
-                {
-                    int inputWidth=MenuPixels(108),gap=MenuPixels(10);
-                    var caption=(Label)field.Controls[0];var input=field.Controls[1];
-                    caption.Width=Math.Max(MenuPixels(80),width-inputWidth-gap);
-                    input.Width=inputWidth;input.Left=width-inputWidth;
-                    int captionHeight=TextRenderer.MeasureText(caption.Text,caption.Font,new Size(caption.Width,int.MaxValue),TextFormatFlags.WordBreak).Height;
-                    field.Height=Math.Max(MenuPixels(38),Math.Max(captionHeight,input.PreferredSize.Height)+MenuPixels(8));
-                    caption.Height=field.Height;input.Top=(field.Height-input.Height)/2;
-                }
-            }
-        }
-        finally{sidebar.ResumeLayout();resizingMenu=false;}
-    }
-    private void AddLabel(string text,float size,bool bold=false)=>sidebar.Controls.Add(new Label{Text=text,AutoSize=true,MaximumSize=new(265,0),Margin=new(0,8,0,5),Font=new(Font.FontFamily,size,bold?FontStyle.Bold:FontStyle.Regular)});
     private Button Button(string text,Action action)
     {var button=new StudioDesktopButton{Text=text,Width=265,Height=34};button.Click+=(_,_)=>action();return button;}
     private record Asset(string Label,string Path){public override string ToString()=>Label;}
     private void ScanAssets()
     {
-        if(!Directory.Exists(config.Text))throw new DirectoryNotFoundException("Choose the editor's Config folder first.");
+        if(!Directory.Exists(configFolder))throw new DirectoryNotFoundException("Choose the editor's Config folder first.");
         void Fill(ComboBox box,string folder,string selected,bool none)
         {
             box.Items.Clear();if(none)box.Items.Add(new Asset("None — studio floor",""));
-            string path=Path.Combine(config.Text,"Models",folder);
+            string path=Path.Combine(configFolder,"Models",folder);
             if(Directory.Exists(path))foreach(string file in Directory.EnumerateFiles(path,"*.urdf",SearchOption.AllDirectories))
             {
-                var relative=Path.GetRelativePath(config.Text,file).Replace('\\','/');
+                var relative=Path.GetRelativePath(configFolder,file).Replace('\\','/');
                 string folderName=Path.GetFileName(Path.GetDirectoryName(file))??"";
-                string label=folderName switch{"Johnny5FullBody"=>"Johnny 5 — full body","Johnny5Head"=>"Johnny 5 — head and neck","MatrixConstruct"=>"Matrix Construct","Johnny5Backdrop"=>"Johnny 5 studio",_=>folderName+" / "+Path.GetFileNameWithoutExtension(file)};
+                string label=folderName switch{"MatrixConstruct"=>"Matrix Construct","Johnny5Backdrop"=>"Johnny 5 studio",_=>folderName+" / "+Path.GetFileNameWithoutExtension(file)};
                 box.Items.Add(new Asset(label,relative));
             }
             box.SelectedItem=box.Items.Cast<Asset>().FirstOrDefault(a=>string.Equals(a.Path,selected,StringComparison.OrdinalIgnoreCase));
             if(box.SelectedIndex<0&&box.Items.Count>0)box.SelectedIndex=0;
         }
-        Fill(robot,"Robots",settings.Robot,false);Fill(backdrop,"Scenery",settings.Backdrop,true);
+        var choices = ModelLocations.ListRobots(configFolder);
+        var selectedRobot = ViewerSettings.SelectInstalledRobot(configFolder, settings.Robot, choices);
+        robot.Items.Clear();
+        foreach (var choice in choices)
+        {
+            var item = new Asset(choice.Name, Path.GetRelativePath(configFolder, choice.File).Replace('\\', '/'));
+            robot.Items.Add(item);
+            if (choice == selectedRobot) robot.SelectedItem = item;
+        }
+        Fill(backdrop,"Scenery",settings.Backdrop,true);
     }
-    private ViewerSettings ReadControls()=>new(){ConfigFolder=Path.GetFullPath(config.Text),Robot=(robot.SelectedItem as Asset)?.Path??throw new InvalidOperationException("Choose a robot."),
+    private ViewerSettings ReadControls()=>new(){ConfigFolder=Path.GetFullPath(configFolder),Robot=(robot.SelectedItem as Asset)?.Path??throw new InvalidOperationException("Choose a robot."),
         Backdrop=(backdrop.SelectedItem as Asset)?.Path??"",
         ControllerLocomotion=locomotionEnabled.Checked,MoveSpeed=(float)walkSpeed.Value,SnapTurnDegrees=(float)snapAngle.Value,
         UseEditorFollowBackdrop=settings.UseEditorFollowBackdrop,ShowFollowStatus=settings.ShowFollowStatus,ShowTransport=settings.ShowTransport,ControllerConfirmation=settings.ControllerConfirmation,ControllerFeedbackVolume=settings.ControllerFeedbackVolume,
@@ -403,7 +331,8 @@ internal sealed partial class ViewerWindow:Form
             player.Unload();renderer!.Upload(loaded);scene=loaded;settings=next;ResetCamera();
             vr?.Configure(settings);
             renderEnabled=true;lastStats=clock.Elapsed.TotalSeconds;frames=0;
-            status.Text=$"Ready · Robot {loaded.RobotHeightMetres:F2} m / {loaded.RobotHeightMetres/.3048f:F1} ft · {loaded.Triangles:N0} triangles · {renderer.AdapterName}"+(loaded.Warnings.Length>0?$" · {loaded.Warnings.Length} material warnings (see Diagnostics)":"");
+            string robotName=ModelLocations.RobotName(settings.ConfigFolder, settings.Resolve(settings.Robot));
+            status.Text=$"Ready · {robotName} · {loaded.RobotHeightMetres:F2} m / {loaded.RobotHeightMetres/.3048f:F1} ft · {loaded.Triangles:N0} scene triangles · {renderer.AdapterName}"+(loaded.Warnings.Length>0?$" · {loaded.Warnings.Length} material warnings (see Diagnostics)":"");
             Diagnostics.WriteScene(loaded,settings);
         }
         catch(Exception ex){Fail(ex);}
@@ -432,7 +361,7 @@ internal sealed partial class ViewerWindow:Form
                 renderer=new(viewport.Handle,viewport.Width,viewport.Height,session.Adapter);renderer.Upload(scene);vr=session;
                 if(editorMode&&editorReady&&editor!=null){vr.AttachEditor(editor.Process.Id,editor.Command,editor.Navigate,()=>editor.Desktop,editor.Pose,editor.Motion,editor.Config,editor.Recording);if(lastEditorFrame!=null)renderer.ApplyLive(lastEditorFrame,settings);vr.BodyMotion.Send=RouteBodyMotion;vr.BodyMotion.SendRecording=RouteBodyRecording;}
                 ApplyCleanOutput();BuildVrHome();
-                start.Enabled=false;stop.Enabled=true;status.Text="VR active · Index left stick: walk / strafe · Right stick: snap turn · Esc stops VR";
+                start.Enabled=false;stop.Enabled=true;UpdateConnectionStatus();status.Text="VR active · Index left stick: walk / strafe · Right stick: snap turn · Esc stops VR";
                 lastStats=clock.Elapsed.TotalSeconds;frames=0;
             }
             catch{session.Dispose();throw;}
@@ -443,7 +372,7 @@ internal sealed partial class ViewerWindow:Form
     private void StopVr()
     {
         EndArcade();
-        vr?.Dispose();vr=null;start.Enabled=scene!=null;stop.Enabled=false;status.Text="Desktop preview · VR stopped";
+        vr?.Dispose();vr=null;start.Enabled=scene!=null;stop.Enabled=false;UpdateConnectionStatus();status.Text="Desktop preview · VR stopped";
     }
     private void Render()
     {
@@ -489,8 +418,8 @@ internal sealed partial class ViewerWindow:Form
             var (eye,look)=TvPreviewCamera(target+new Vector3(MathF.Sin(yaw)*MathF.Cos(pitch),MathF.Sin(pitch),MathF.Cos(yaw)*MathF.Cos(pitch))*orbitDistance,target);
             bool tracked=renderer.Render(vr,Matrix4x4.CreateLookAt(eye,look,Vector3.UnitY),eye);
             if(settings.CleanOutputEnabled&&cleanOutputWindow!=null&&!renderer.CleanOutputActive)
-                DisableCleanOutput(true,"Clean Output unavailable — application preview restored. "+renderer.CleanOutputFailure);
-            if(settings.CleanOutputEnabled&&settings.CleanOutputOverlays&&renderer.OverlayCaptureFailure.Length>0)status.Text="VR overlay capture unavailable; Clean Output continues with the scene. "+renderer.OverlayCaptureFailure;
+                DisableCleanOutput(true,"Preview output unavailable — application preview restored. "+renderer.CleanOutputFailure);
+            if(settings.CleanOutputEnabled&&settings.CleanOutputOverlays&&renderer.OverlayCaptureFailure.Length>0)status.Text="VR overlay capture unavailable; preview output continues with the scene. "+renderer.OverlayCaptureFailure;
             if(effectsSmoke)CaptureEffectsSmoke();
             if(smoke&&smokeFrames>=70)CaptureSecondarySmoke();
             if(editorSmoke)CheckEditorSmoke();
@@ -511,9 +440,9 @@ internal sealed partial class ViewerWindow:Form
             if(smoke&&scene!=null&&smokeReady)
             {
                 smokeFrames++;
-                if(smokeFrames==10){workspace.SplitterDistance=500;PerformLayout();ResizeMenuControls();VerifyFixedControls();}
+                if(smokeFrames==10){workspace.SplitterDistance=500;PerformLayout();VerifyFixedControls();}
                 if(smokeFrames==20){ClientSize=new(1000,680);PerformLayout();VerifyFixedControls();}
-                if(smokeFrames==30){ClientSize=new(1280,900);workspace.SplitterDistance=420;PerformLayout();ResizeMenuControls();VerifyFixedControls();}
+                if(smokeFrames==30){ClientSize=new(1280,900);workspace.SplitterDistance=420;PerformLayout();VerifyFixedControls();}
             }
             if(smoke&&scene!=null&&smokeFrames==130)
             {
@@ -553,21 +482,20 @@ internal sealed partial class ViewerWindow:Form
     }
     private void VerifyFixedControls()
     {
-        Rectangle InWindow(Control c)
+        Rectangle InWindow(Control control) => desktopShell.RectangleToClient(control.Parent!.RectangleToScreen(control.Bounds));
+        var windowBounds = Rectangle.Inflate(desktopShell.ClientRectangle, MenuPixels(1), MenuPixels(1));
+        foreach (var control in new Control[] {start, stop, connectionStatus, status, diagnosticsToggle, libraryType, libraryPick, playButton!})
         {
-            var location=c.Location;
-            for(var parent=c.Parent;parent!=null&&parent!=this;parent=parent.Parent)location.Offset(parent.Location);
-            return new(location,c.ClientSize);
+            var bounds = InWindow(control);
+            if (!control.Visible || !windowBounds.Contains(bounds) || bounds.Width < MenuPixels(65) || bounds.Height < MenuPixels(20))
+                throw new InvalidOperationException($"A fixed action was clipped: {control.Text}; bounds {bounds}, client {ClientRectangle}, DPI {MenuDpi}");
         }
-        foreach(var control in new Control[]{apply,save,start,stop,status,controllerReadout})
-        {
-            var rect=InWindow(control);
-            if(!ClientRectangle.Contains(rect)||rect.Width<80||rect.Height<20)throw new InvalidOperationException("A fixed action/status control was clipped during resizing: "+control.Text+$"; bounds {rect}, client {ClientRectangle}, DPI {MenuDpi}");
-        }
-        if(InWindow(apply).IntersectsWith(InWindow(save))||InWindow(start).IntersectsWith(InWindow(stop)))throw new InvalidOperationException("Transport buttons overlap after menu resizing.");
-        if(config.Width<sidebar.ClientSize.Width-sidebar.Padding.Horizontal-MenuPixels(20))throw new InvalidOperationException($"Menu fields did not expand with the divider: field {config.Width}, sidebar {sidebar.ClientSize.Width}, padding {sidebar.Padding.Horizontal}, DPI {MenuDpi}.");
-        Directory.CreateDirectory(Diagnostics.Folder);
-        File.AppendAllText(Path.Combine(Diagnostics.Folder,"menu-resize-checks.txt"),$"PASS: window {ClientSize.Width}x{ClientSize.Height}, menu {workspace.SplitterDistance}; actions and status visible.\n");
+        var startBounds = InWindow(start);
+        var stopBounds = InWindow(stop);
+        var connectionBounds = InWindow(connectionStatus);
+        if (startBounds.IntersectsWith(stopBounds) || connectionBounds.Bottom > startBounds.Top ||
+            !InWindow(workspace.Panel1).Contains(startBounds) || !InWindow(workspace.Panel1).Contains(stopBounds))
+            throw new InvalidOperationException("SteamVR controls must stay at the bottom of the sidebar below their status.");
     }
     // SteamVR's WaitGetPoses paces headset frames. A WinForms timer would cap
     // submission near the Windows timer rate, so use an idle render loop instead.

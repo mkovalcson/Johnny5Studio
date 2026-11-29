@@ -43,7 +43,7 @@ internal sealed partial class ViewerWindow
         feedbackWindow=window;
         var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new(18)};window.Controls.Add(flow);
         flow.Controls.Add(new Label{Text="Follow me toggle confirmations",AutoSize=true,Font=new(Font,FontStyle.Bold),Margin=new(3,3,3,12)});
-        feedbackChoice=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=410};feedbackChoice.Items.AddRange(["Sounds","Voice","Off"]);flow.Controls.Add(feedbackChoice);
+        feedbackChoice=new StudioDesktopPickList{Width=410};feedbackChoice.Items.AddRange(["Sounds","Voice","Off"]);flow.Controls.Add(feedbackChoice);
         feedbackPercent=new Label{AutoSize=true,Margin=new(3,12,3,3)};flow.Controls.Add(feedbackPercent);
         feedbackLevel=new TrackBar{Minimum=0,Maximum=100,TickFrequency=10,SmallChange=5,LargeChange=10,Width=410,Height=52,AutoSize=false};flow.Controls.Add(feedbackLevel);
         flow.Controls.Add(new Label{Text="Preview the selected confirmation style:",AutoSize=true,Margin=new(3,6,3,6)});

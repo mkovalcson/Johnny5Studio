@@ -32,7 +32,7 @@ internal sealed partial class ViewerWindow
         var options=ArcadeSettings.Load(settings.ConfigFolder);using var window=new Form{Text="Laser Range · Sequence and event audio",ClientSize=new(790,365),MinimumSize=new(700,400),StartPosition=FormStartPosition.CenterParent,AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi,Font=Font};
         var table=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new(12),ColumnCount=3,RowCount=7};table.ColumnStyles.Add(new(SizeType.Absolute,175));table.ColumnStyles.Add(new(SizeType.Percent,100));table.ColumnStyles.Add(new(SizeType.Absolute,110));
         for(int i=0;i<5;i++)table.RowStyles.Add(new(SizeType.Absolute,48));table.RowStyles.Add(new(SizeType.Percent,100));table.RowStyles.Add(new(SizeType.Absolute,44));
-        var introduction=new ComboBox{Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList};var entries=new[]{new LibraryEntry("","None · skip instructions",false,"")}.Concat(library.Where(e=>!e.Movie)).ToArray();introduction.Items.AddRange(entries);introduction.SelectedItem=entries.FirstOrDefault(e=>e.File==options.Introduction)??entries[0];
+        var introduction=new StudioDesktopPickList{Dock=DockStyle.Fill};var entries=new[]{new LibraryEntry("","None · skip instructions",false,"")}.Concat(library.Where(e=>!e.Movie)).ToArray();introduction.Items.AddRange(entries);introduction.SelectedItem=entries.FirstOrDefault(e=>e.File==options.Introduction)??entries[0];
         table.Controls.Add(new Label{Text="Instruction sequence",AutoSize=true},0,0);table.Controls.Add(introduction,1,0);
         var fields=new Dictionary<ArcadeCue,TextBox>();int row=1;
         foreach(var cue in Enum.GetValues<ArcadeCue>())

@@ -5,7 +5,8 @@ namespace Johnny5VR;
 internal sealed class ViewerSettings
 {
     public string ConfigFolder { get; set; } = "";
-    public string Robot { get; set; } = "Models/Robots/Johnny5FullBody/johnny5_head.urdf";
+    private const string LightWeightRobot = "Models/Robots/Johnny5Mix/johnny5_head.urdf";
+    public string Robot { get; set; } = LightWeightRobot;
     public string Backdrop { get; set; } = "Models/Scenery/MatrixConstruct/MatrixConstruct_backdrop.urdf";
     [System.Text.Json.Serialization.JsonIgnore]
     internal ServoAnimator.UrdfStageSettings? PlaybackStage { get; set; }
@@ -37,7 +38,7 @@ internal sealed class ViewerSettings
     public bool CleanOutputOverlays {get;set;}
     public int CleanOutputWidth {get;set;}=1920;
     public int CleanOutputHeight {get;set;}=1080;
-    public int MenuWidth { get; set; } = 380;
+    public int MenuWidth { get; set; } = 330;
     public float MoveSpeed { get; set; } = 1.2f;
     public float SnapTurnDegrees { get; set; } = 30;
     public float Distance { get; set; } = 2.5f;
@@ -75,6 +76,22 @@ internal sealed class ViewerSettings
         settings.Heading=float.IsFinite(settings.Heading)?settings.Heading:0;
         return settings;
     }
+    internal static ServoAnimator.RobotModelChoice? SelectInstalledRobot(string root, string selected,
+        IReadOnlyList<ServoAnimator.RobotModelChoice> choices)
+    {
+        ServoAnimator.RobotModelChoice? MatchPath(string path) => choices.FirstOrDefault(choice =>
+            string.Equals(choice.File, ServoAnimator.ConfigurationPaths.Resolve(root, path), StringComparison.OrdinalIgnoreCase));
+        return MatchPath(selected) ?? MatchPath(LightWeightRobot) ?? choices.FirstOrDefault(choice => choice.Name == "Light Weight")
+            ?? MatchPath("Models/Robots/Johnny5FullBody/johnny5_head.urdf")
+            ?? MatchPath("Models/Robots/Johnny5Head/johnny5_head.urdf") ?? choices.FirstOrDefault();
+    }
+
+    internal void ResolveInstalledRobot()
+    {
+        var selected = SelectInstalledRobot(ConfigFolder, Robot, ServoAnimator.ModelLocations.ListRobots(ConfigFolder));
+        if (selected != null) Robot = Path.GetRelativePath(ConfigFolder, selected.File).Replace('\\', '/');
+    }
+
     internal string Resolve(string relative) => ServoAnimator.ConfigurationPaths.Resolve(ConfigFolder,relative);
     internal void Save()
     {

@@ -6,6 +6,47 @@ using ServoAnimator;
 /// Runs headless: the URDF view is created in memory and never shown.</summary>
 internal static partial class Program
 {
+    private static void AccessoryCollisionChecks()
+    {
+        var app = new App(); app.InitializeComponent(); DisableTestStartup(app);
+        var view = new RobotHeadView();
+        view.SetServoConfiguration(ServoConfiguration.CreateDefault());
+        view.SetSpeedCalibration(new() { UseInUrdf = false });
+        view.SetUrdfDriveEnabled(true);
+        string model = Path.GetFullPath("Config/Models/Robots/MediumWeight/johnny5_head.urdf");
+        var scene = UrdfScene.Load(model);
+        view.InstallModel(model, scene, null);
+        view.SetUrdfConfiguration(ConfigurationStore.LoadUrdf(Path.GetFullPath("Config"), model));
+        // Headless views do not run the on-screen collision baseline initialization hook.
+        typeof(RobotHeadView).GetMethod("RebuildCollisionBaseline",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(view, null);
+        view.SetCollisionWarningsEnabled(true);
+        const string pair = "body:left arm|torso";
+        const string housing = "body_laser_head_link";
+
+        view.SetToolboxShown(false);
+        view.SetLaserHidden(false);
+        view.SetServo(ServoNames.FlapsOpen, 30);
+        view.SetServo(ServoNames.FlapTiltUp, 27);
+        view.SetServo(ServoNames.B_ShoulderRotateLeft, 100);
+        view.RefreshCollisionNow();
+        Check(view.CollisionPairKeys.Contains(pair) && scene.DetectBodyHits().Any(hit => hit.LinkB == housing),
+            $"The visible laser housing can still trigger a warning. Reported: {string.Join(", ", view.CollisionPairKeys)}");
+
+        view.SetToolboxShown(true);
+        view.RefreshCollisionNow();
+        Check(!view.CollisionPairKeys.Contains(pair), "The raised arm clears the toolbox");
+        view.SetToolboxShown(false);
+
+        view.SetLaserHidden(true);
+        view.RefreshCollisionNow();
+        Check(!view.CollisionPairKeys.Contains(pair), "The warning clears when both accessories are hidden");
+
+        view.SetLaserHidden(false);
+        view.RefreshCollisionNow();
+        Check(view.CollisionPairKeys.Contains(pair), "Showing the laser restores the warning without moving the shoulder");
+    }
+
     private static void BodyCollisionChecks()
     {
         var app = new App(); app.InitializeComponent(); DisableTestStartup(app);
@@ -73,9 +114,11 @@ internal static partial class Program
 
         // Torso, waist and tracks.
         bool Hits(string[] keys, string arm, string group) => keys.Contains(UrdfScene.BodyPairPrefix + arm + "|" + group);
+        view.SetToolboxShown(false);
         var back = Body(Pose(-50, 0, 0, 0, 0, 0, 0, 0));
         Check(Hits(back, "left arm", "torso"), "The left upper arm swung back into the shoulder laser is reported: " + Parts());
         Check(Body(Pose(-20, 0, 0, 0, 0, 0, 0, 0)).Length == 0, "A small backward swing clears the laser (15 mm): " + Parts());
+        view.SetToolboxShown(true);
         var waistPose = Pose(-63, 18, -27, 66, 19, 0, 0, 0);
         waistPose["B_WristRoll"] = -90; waistPose["B_FingerSpreadUpper"] = -59; waistPose["B_FingerSpreadLower"] = -43;
         waistPose["B_WaistLean"] = -2; waistPose["B_ChestTilt"] = 5; waistPose["B_WaistSwivel"] = -42; waistPose["B_TipToe"] = 99;

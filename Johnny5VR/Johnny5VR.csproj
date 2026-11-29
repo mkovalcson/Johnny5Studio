@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -9,6 +9,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyTitle>J5 Studio VR Player</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/AppIcon/vr-player.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);NU1701;CS8981</NoWarn>
     <DefaultItemExcludes>$(DefaultItemExcludes);packaging/**;Releases/**</DefaultItemExcludes>
   </PropertyGroup>
@@ -38,6 +39,7 @@
   <ItemGroup><ProjectReference Include="../Shared/Animation/J5Studio.Animation.csproj" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../Shared/Pose/J5Studio.Pose.csproj" /></ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets/AppIcon/vr-player.ico" LogicalName="Johnny5VR.vr-player.ico" />
     <EmbeddedResource Include="../ServoAnimator/ServoAnimator/Assets/ControlIcons/*.png" Exclude="../ServoAnimator/ServoAnimator/Assets/ControlIcons/control-icons-preview.png">
       <LogicalName>J5Studio.ControlIcons.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>

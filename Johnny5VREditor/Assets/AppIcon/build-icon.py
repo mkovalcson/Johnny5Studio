@@ -1,4 +1,4 @@
-"""Package the approved C artwork (large white J5 and yellow play triangle)
+"""Package the VR Editor artwork (white J5 and yellow VR-Edit)
 into the shared Windows application icon. Prior sources remain available.
 """
 from io import BytesIO
@@ -7,8 +7,8 @@ import struct
 
 from PIL import Image
 
-SMALL_SOURCE = "animation-editor-c-source.png"   # used for 16-32 px
-LARGE_SOURCE = "animation-editor-c-source.png"   # used for 40-256 px
+SMALL_SOURCE = "vr-editor.png"   # used for 16-32 px
+LARGE_SOURCE = "vr-editor.png"   # used for 40-256 px
 
 root = Path(__file__).resolve().parent
 sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
@@ -27,5 +27,5 @@ for size, frame in zip(sizes, frames):
     directory.append(struct.pack("<BBBBHHII", size % 256, size % 256,
                                  0, 0, 1, 32, len(frame), offset))
     offset += len(frame)
-(root / "animation-editor.ico").write_bytes(
+(root / "vr-editor.ico").write_bytes(
     struct.pack("<HHH", 0, 1, len(sizes)) + b"".join(directory) + b"".join(frames))

@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.IO;
 using NAudio.Wave;
 using ServoAnimator;
@@ -289,6 +289,11 @@ internal static partial class Program
                 MappingFileChecks();
                 Console.WriteLine($"PASS: {_checks} controller mapping file assertions.");
             }
+            else if (args.Contains("--command-group-editing"))
+            {
+                CommandGroupEditing();
+                Console.WriteLine($"PASS: {_checks} command group editing assertions.");
+            }
             else if (args.Contains("--persistent-groups"))
             {
                 PersistentCommandGroupChecks();
@@ -363,6 +368,11 @@ internal static partial class Program
             {
                 MatrixChairChecks();
                 Console.WriteLine($"PASS: {_checks} detailed Matrix Construct chair and television assertions.");
+            }
+            else if (args.Contains("--accessory-collision"))
+            {
+                AccessoryCollisionChecks();
+                Console.WriteLine($"PASS: {_checks} shoulder accessory collision assertions.");
             }
             else if (args.Contains("--body-collisions"))
             {
@@ -718,6 +728,13 @@ internal static partial class Program
     private static void CommandGroupEditing()
     {
         var wave = new WaveformView { Duration = 30, Markers = new[] { 1.0, 3, 5, 9, 14 }, CursorTime = 1 };
+        wave.MarkerSelectionRequested += (times, lane, toggle, replace) =>
+        {
+            var selection = replace ? new HashSet<double>() : wave.SelectedMarkers.ToHashSet();
+            if (toggle) selection.SymmetricExceptWith(times);
+            else selection.UnionWith(times);
+            wave.ShowMarkerSelection(selection.Select(time => (time, lane)));
+        };
         wave.SelectMarker(3, true, false); wave.SelectMarker(9, true, false);
         Check(wave.SelectedMarkers.OrderBy(t => t).SequenceEqual(new[] { 3.0, 9 }), "Ctrl selection didn't add separate triangles");
         wave.SelectMarker(3, true, false);
@@ -736,11 +753,14 @@ internal static partial class Program
         wave.PreviewSelectedMarkerMove(100);
         Check(Delta() == 21, "Group drag distorted timing at the right boundary");
         wave.PreviewSelectedMarkerMove(1.25);
-        double moved = 0; wave.SelectedMarkersMoved += delta => moved = delta;
+        var moves = new List<(double Delta, double? Anchor)>();
+        wave.SelectedMarkersMoved += (delta, anchor) => moves.Add((delta, anchor));
+        typeof(WaveformView).GetField("_markerKey", flags).SetValue(wave, 3.0);
         typeof(WaveformView).GetField("_draggingMarker", flags).SetValue(wave, true);
         var up = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left);
         typeof(WaveformView).GetMethod("OnMouseUp", flags).Invoke(wave, new object[] { up });
-        Check(moved == 1.25 && Delta() == 0 && wave.SelectedMarkers.Count == 2, "Group drag didn't commit once while preserving selection");
+        Check(moves.Count == 1 && moves[0] == (1.25, 3.0) && Delta() == 0 && wave.SelectedMarkers.Count == 2,
+            "Group drag didn't commit once with its anchor while preserving selection");
         Check(CommandGroupOperations.MeanSpacing(new[] { 2.0, 4, 10 }) == 4, "Mean command spacing is wrong");
         var uniform = CommandGroupOperations.UniformTimes(new[] { 10.0, 2, 4, 4 }, 1.5);
         Check(uniform[2] == 2 && uniform[4] == 3.5 && uniform[10] == 5, "Uniform spacing moved first marker or changed ordering");

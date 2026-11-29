@@ -1,4 +1,4 @@
-﻿// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
 // MainWindow.xaml.cs
 //
 // The heart of the application. Logical sections (marked with #region):
@@ -4068,7 +4068,7 @@ namespace ServoAnimator
         {
             string file = string.IsNullOrEmpty(_jsonPath) ? "" : $" — {Path.GetFileName(_jsonPath)}";
             string dirty = SequenceHasUnsavedChanges() ? "*" : "";
-            Title = AppDisplayName + file + dirty;
+            Title = $"{AppDisplayName} · {AppVersion}{file}{dirty}";
         }
 
         private string CurrentMovieFingerprint()

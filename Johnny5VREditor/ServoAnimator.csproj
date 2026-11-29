@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     ServoAnimator
@@ -22,7 +22,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AnimationEditorPlayer</AssemblyName>
-    <ApplicationIcon>Assets\AppIcon\animation-editor.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\AppIcon\vr-editor.ico</ApplicationIcon>
     <AssemblyTitle>J5 Studio VR Editor</AssemblyTitle>
     <Product>J5 Studio VR Editor</Product>
     <RootNamespace>ServoAnimator</RootNamespace>
@@ -51,7 +51,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="Assets\AppIcon\animation-editor.ico" />
+    <Resource Include="Assets\AppIcon\vr-editor.ico" />
     <Resource Include="Shaders\UrdfTone.ps" />
     <Resource Include="Shaders\UrdfFxaa.ps" />
     <Resource Include="Assets\ControllerArtwork\*.png" />

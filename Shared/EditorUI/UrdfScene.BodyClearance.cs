@@ -219,14 +219,19 @@ internal sealed partial class UrdfScene
         return hits;
     }
 
-    private static void DetectBodyHits(CollisionSession session, BodyClearanceModel model, List<BodyHit> hits)
+    private void DetectBodyHits(CollisionSession session, BodyClearanceModel model, List<BodyHit> hits)
     {
         foreach (var group in model.Groups)
         foreach (var cloud in group.Links)
         {
             // Only the bounds are placed here; the samples are moved when a pair needs them.
             cloud.WorldCurrent = false;
-            if (!session.TryGetWorld(cloud.Link, out var world)) { cloud.Bounds = Rect3D.Empty; continue; }
+            if ((IsLaserLink(cloud.Link) && !LaserLinkVisible(cloud.Link)) ||
+                !session.TryGetWorld(cloud.Link, out var world))
+            {
+                cloud.Bounds = Rect3D.Empty;
+                continue;
+            }
             cloud.Pose = world;
             cloud.Bounds = TransformBounds(cloud.LocalBounds, world);
         }

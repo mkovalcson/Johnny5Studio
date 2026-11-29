@@ -53,6 +53,25 @@ internal static partial class Program
         Check(bitmap.GetPixel((int)X(4), 100).Alpha > 0, "Unchecking Break Spline restores its line");
 
         var window = new MainWindow(); // Not shown: no hardware connections.
+        string folder = PreviewDirectory("spline-previews");
+        string robot = Path.Combine(folder, "BreakSplineRobot.urdf");
+        File.WriteAllText(robot, """
+            <robot name="break_spline_fixture">
+              <link name="base_link">
+                <visual><geometry><box size="0.1 0.1 0.1"/></geometry></visual>
+              </link>
+              <link name="head_link"/>
+              <joint name="NeckTurn" type="revolute">
+                <parent link="base_link"/>
+                <child link="head_link"/>
+                <axis xyz="0 0 1"/>
+                <limit lower="-1.5" upper="1.5" effort="1" velocity="1"/>
+              </joint>
+            </robot>
+            """);
+        var head = (RobotHeadView)window.FindName("EmbeddedHeadView");
+        head.InstallModel(robot, UrdfScene.Load(robot, optimizeExterior: false), new UrdfFraming());
+        head.SetUrdfDriveEnabled(true);
         BreakSplinePlaybackChecks(window);
         var doc = new AnimationDocument { Commands = new()
         {
@@ -74,8 +93,7 @@ internal static partial class Program
         Check(!curves.Any(c => c.IsSharedNeck) && nod.T.SequenceEqual(new[] { 1.0, 5 }) && !nod.IsSegmentVisible(0),
               "Nod is its own curve, with its break on its outgoing segment");
         Check(!curves.Any(c => c.Servo == ServoNames.NeckTiltRight), "Tilt is not drawn unless its own spline is enabled");
-        string folder = PreviewDirectory("spline-previews"); Directory.CreateDirectory(folder);
-        var editor = new CommandEditorWindow(doc, 1, null, null, null, null, null, folder,
+        var editor = new CommandEditorWindow(doc, 1, null, null, null, null, null, folder, ConfigurationPaths.CurrentRoot,
             new[] { ServoNames.NeckTurn, ServoNames.NeckNodUp }, (_, _) => true);
         RenderControl((FrameworkElement)editor.Content, Path.Combine(folder, "BreakSplineEditor.png"), 1010, 280);
         string savePath = Path.Combine(folder, "BreakSplineRoundtrip.json"); doc.Save(savePath);

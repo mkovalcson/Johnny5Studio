@@ -12,6 +12,19 @@ internal static class StudioDesktopTheme
     internal static readonly Color Secondary = Color.FromArgb(0xB0,0xBD,0xCF);
     internal static readonly Color Divider = Color.FromArgb(0x34,0x41,0x52);
     internal static readonly Color Accent = Color.FromArgb(0x84,0xB5,0xF0);
+    internal static GraphicsPath RoundedOutline(int width, int height, float scale)
+    {
+        float diameter = Math.Min(12 * scale, Math.Min(width, height) - 2);
+        float right = width - 1.5f, bottom = height - 1.5f;
+        var path = new GraphicsPath();
+        path.AddArc(.5f, .5f, diameter, diameter, 180, 90);
+        path.AddArc(right - diameter, .5f, diameter, diameter, 270, 90);
+        path.AddArc(right - diameter, bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(.5f, bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
     internal static void Apply(Control root)
     {
         if(root is Form){root.BackColor=Background;root.ForeColor=Text;}
@@ -64,11 +77,7 @@ internal sealed class StudioDesktopButton : Button
         e.Graphics.Clear(Parent?.BackColor??StudioDesktopTheme.Background);
         if(Width<4||Height<4)return;
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-        float d=Math.Min(12f*DeviceDpi/96,Math.Min(Width,Height)-2);
-        float right=Width-1.5f,bottom=Height-1.5f;
-        using var path=new GraphicsPath();
-        path.AddArc(.5f,.5f,d,d,180,90);path.AddArc(right-d,.5f,d,d,270,90);
-        path.AddArc(right-d,bottom-d,d,d,0,90);path.AddArc(.5f,bottom-d,d,d,90,90);path.CloseFigure();
+        using var path=StudioDesktopTheme.RoundedOutline(Width,Height,DeviceDpi/96f);
         var fill=!Enabled?StudioDesktopTheme.Panel:pressed&&(hovered||Focused)?Color.FromArgb(0x42,0x59,0x75):
             hovered?Color.FromArgb(0x37,0x47,0x5D):Accent?Color.FromArgb(0x35,0x57,0x7F):Color.FromArgb(0x2B,0x36,0x45);
         using var brush=new SolidBrush(fill);
