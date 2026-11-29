@@ -1,5 +1,41 @@
 # J5 Studio changelog
 
+## Since 2.24.6 (development build 2.27.11, 2026-11-28)
+
+Changes after the 2.24.6 release that are not yet in a package. Items already listed under 2.24.6 or Unreleased below are not repeated.
+
+### Added
+
+- **Timeline props.** Add **URDF Prop** on the timeline, then click **Props…** to place props, attach them to either hand so they follow the arm, and release, hide or show them at timeline points. The Prop Editor positions, rotates and scales props with live sliders and keeps floor-standing props on the floor. Fingers can be fitted and saved as reusable grip presets, and a prop can follow another prop until it is picked up (2.27.8). The VR Player evaluates timeline props, parenting, pickup and release (2.27.11).
+- **Whiteboard drawing.** A Mobile Whiteboard prop and a Whiteboard Marker prop. Each marker has its own colour, shown by a swatch on the barrel. Markers stick magnetically to the board and leave ink where the nib touches it. Ink plays back at about 60 fps (2.26.28) and in the VR Player (2.27.11).
+- **Robot model per sequence.** A **Robot Model** picker beside the sequence name changes the robot for one sequence, with Undo/Redo, and saves with the sequence (2.26.26). Startup selects the sequence's robot model before loading (2.27.9). The model picker reads Light Weight, Medium Weight and Head Only, with each model's triangle count.
+- **Sequence Setup and Change Background.** Sequence Setup holds the starting robot, background type (3D URDF or 2D backdrop), placement and camera (2.27.5). The **URDF Background** timeline command changes the background mid-sequence while keeping the camera, robot placement and props, with type-specific controls and a live preview (2.27.9). Loading a scene never overrides the robot model.
+- **New scenery and props.** Matrix Construct Detailed (leather wingback chairs and a 1950s console TV), Matrix Construct Blank (the empty room) and Matrix Construct Lounge (the blank room with the TV and two chairs as background props). The Console TV and Wingback Chair are also floor-standing props in the prop library.
+- **TV Show on more screens.** TV Front and TV Show can use a screen on any placed prop as well as the backdrop TV; the whiteboard uses white margins. Pictures are masked to a rounded CRT outline. The VR Player plays TV Front, TV Show and TV Return.
+- **Ripple modes.** A picklist offers **No Ripple**, **Group Ripple** and **Sequence Ripple**, including when editing an interior group point (2.27.1).
+- **Control legend and Control View.** The legend groups controls by Head, Body and URDF, ganged controls first, with **Inspect** checkboxes that filter timeline markers and curves. **Show Legend / Hide Legend** is saved with the layout, and the Control View can be undocked.
+- **Live head after Disassemble.** The head lands upright on the floor, and the joints inside it (eyes, irises, flaps, nose, vents, MFRC, whip, microphone) keep following their controls in the Desktop, VR Editor and VR Player.
+- **Render Settings.** **Config → URDF Render Settings** holds renderer quality, lighting and tone, saved per model. URDF Model Configuration starts with a **Robot Look** section: finish, weathering, default accessory, eye and vent brightness, and audio LED gain.
+- **VR Player at true scale.** Robot, props and scenery use 1:1 URDF dimensions; the resizing controls are removed (2.27.11).
+- **Model detail.** MFRC assembly recentred over its opening with a 69.5 mm upper lift stop and gold antenna domes. Blue and silver shoulder accents with smooth seams, detailed caster wheels, and filled Toolbox arm bolt holes. Toolbox is the default accessory.
+
+### Fixed
+
+- **Disassemble floor.** Parts no longer sink through the floor: collision shapes fit each part's real shape, the clips are re-baked for every model, and each model falls onto its own floor height. The bake script's floor defaults to the model's lowest point at rest.
+- **Flicker on distant scenery.** The console TV's mask and screen no longer flicker through each other, and the camera's near plane follows its distance to improve depth precision.
+- **Playback stalls.** TV Return no longer pauses (400–700 ms down to 1–8 ms, 2.27.2). Whiteboard ink no longer drops playback to 3–4 fps (2.26.27–2.26.28). Tread animation meshes are retained, duplicate hidden-view work is removed and the GPU frame handoff is protected (2.27.10). Clicking the timeline lets the preview finish rendering before idling (2.27.0).
+- **URDF Model Configuration.** The Servo Position preview holds the model over timeline refreshes, playback and pose editing, and the elbow mix-up between ganged and individual controls is fixed.
+- **Light Weight meshes.** The LCD screen is no longer hidden by its housing, the tread links are 5 mm thick, and the black torso surrounds use the smoother mesh.
+- **Colours inside URDF visuals.** A colour written inside a visual's material is used instead of showing grey.
+- **Pickers and Scene Setup.** Robot Finish and Shoulder Accessory save even with unsaved URDF edits, Scene Setup no longer snaps back to Medium Weight, and the Loading robot message is readable.
+- **Memory on model switch.** The previous model's weathering work is cancelled and its Direct3D cache cleared.
+- **Matrix backdrops.** The back wall no longer shows panel lines.
+
+### Compatibility and verification
+
+- Each change passed its focused automated checks and renders. Live headset, webcam and hardware checks remain pending.
+- The VR Player does not yet play LCD Show, Beam, Change Background, or the camera, zoom and framing controls. Its full self-check fails a pre-existing TipToe caster test.
+
 ## Unreleased
 
 Current coordinated build version: **2.18.7**.
@@ -51,7 +87,7 @@ The last tagged release is [v2.16.1](https://github.com/mkovalcson/Johnny5Studio
 
 ### Added
 
-- **Lightweight is the bundled default.** Desktop, VR Editor, and VR Player start with the new full-body model. Its dimensions and joint pivots follow the CAD-based Full Detail model. Its static visual meshes use 1.43 million triangles, about 77% fewer than Full Detail.
+- **Lightweight is the only bundled robot.** Desktop, VR Editor, and VR Player start with the new full-body model. Its dimensions and joint pivots follow the CAD-based Full Detail model. Its static visual meshes use 1.43 million triangles, about 77% fewer than Full Detail.
 - **Model-specific scene setup.** The editors list installed robots by name and load the selected model's URDF configuration and supported accessory options.
 - **Deferred preview loading and idle rendering.** Editor startup loads the robot before scenery and tread animation. The preview holds the last frame while idle and redraws on demand.
 - **Timeline groups and ripple editing.** In both editors, hover over a selected marker to see its group name, or right-click to see the highlighted group heading. Ctrl-select groups and individual commands across lanes and drag them together. Ripple moves later commands in time. Group edit mode keeps the group intact while individual command lists are moved or edited, and rippling the final list shifts the rest of the sequence.
