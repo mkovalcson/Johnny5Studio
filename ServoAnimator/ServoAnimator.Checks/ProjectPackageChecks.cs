@@ -52,6 +52,8 @@ internal static partial class Program
         try
         {
             string audio = Write("Projects/Travel/speech.wav", new byte[] { 1, 2, 3, 4, 5 });
+            string originalVoice = Write("Projects/Travel/original-voice.wav", new byte[] { 2, 6, 3, 9 });
+            string convertedVoice = Write("Projects/Travel/converted-voice.wav", new byte[] { 3, 9, 4, 2 });
             string hidden = Write("Projects/Travel/hidden.wav", new byte[] { 9, 8, 7, 6 });
             string beamSound = Write("Library/Audio/custom-beam.wav", new byte[] { 7, 5, 3, 1 });
             Write("Library/Audio/Beam_Out.wav", new byte[] { 9, 7, 5 });
@@ -94,6 +96,11 @@ internal static partial class Program
                     new() { Servo = ServoNames.FallApart, OffsetSeconds = 15, TextValue = new FallApartCommand { Reverse = true, Speed = .5 }.ToJson() },
                     new() { Servo = ServoNames.NeckTurn, NumericValue = 25, OffsetSeconds = 1, GroupId = "group-1", BreakSpline = true }
                 } };
+            sequence.Commands.Add(new ServoCommand
+            {
+                Servo = ServoNames.Play, OffsetSeconds = 7, TextValue = convertedVoice,
+                VoiceConversion = new AudioVoiceConversion(originalVoice, convertedVoice, "logs/Voice/model.pth", "logs/Voice/model.index", -8)
+            });
             string first = Path.Combine(source, "Projects", "Travel", "A.json"); sequence.Save(first);
             var other = new AnimationDocument { Description = "Second sequence", Commands = new() { new() { Servo = ServoNames.LoadBackdrop, TextValue = new BackdropCommand { Background = new UrdfPresentationSettings { BackgroundMode = UrdfBackgroundMode.Urdf3D, Stage = new UrdfStageSettings { ModelFile = robot } }, Framing = new UrdfFraming() }.ToJson() } } };
             string second = Path.Combine(source, "Projects", "Other", "A.json"); Directory.CreateDirectory(Path.GetDirectoryName(second)); other.Save(second);
@@ -108,6 +115,9 @@ internal static partial class Program
             Check(File.ReadAllText(robot) == robotBytes, "URDF export does not change the source model");
             var movieIndex = Index(movieZip);
             var modelIndex = Index(modelZip);
+            foreach (var package in new[] { movieIndex, Index(sequenceZip) })
+                Check(package.Files.Count(f => f.Path.EndsWith("-voice.wav", StringComparison.OrdinalIgnoreCase)) == 2,
+                    "Exports include both the original and converted voice");
             Check(count == movieIndex.Files.Count && movieIndex.Files.Count(f => f.Role == "Sequence") == 2, "Movie export deduplicates repeated sequences");
             Check(movieIndex.Models.Count == 1 && movieIndex.Files.All(f => f.Role is not ("Urdf" or "ModelAsset")), "Movie ZIP references installed robot/scenery models without bundling them");
             Check(movieIndex.Files.Any(f => f.Path.EndsWith("custom-beam.wav")) && movieIndex.Files.Any(f => f.Path.EndsWith("Beam_Out.wav")), "Custom and built-in transporter sounds are packaged");

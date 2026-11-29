@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
@@ -9,7 +9,7 @@ internal sealed class BackgroundLibraryWindow : Window
     internal BackgroundLibraryItem Selected { get; private set; }
     internal BackgroundLibraryWindow(string root, BackdropCommand current, bool selectOnly = false, string selectedFile = null, bool scenes = false, string robotModel = null, bool saveOnly = false)
     {
-        Title = saveOnly ? (scenes ? "Save Scene As" : "Save Background As") : selectOnly ? "Select Sequence Scene" : scenes ? "Manage Library Scenes" : "Manage Library Backgrounds";
+        Title = saveOnly ? (scenes ? "Save Scene As" : "Save Background As") : selectOnly ? (scenes ? "Choose Scene Preset" : "Choose Background Preset") : scenes ? "Manage Library Scenes" : "Manage Library Backgrounds";
         Width = 700; Height = 620; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "AppBackground"); SetResourceReference(ForegroundProperty, "PrimaryText");
         HelpSystem.EnableContextHelp(this, "urdf-framing");
@@ -22,10 +22,7 @@ internal sealed class BackgroundLibraryWindow : Window
         }
         var name = Field("Name"); var category = Field("Category"); var description = Field("Description", true);
         TextBox modelBox = null;
-        if (scenes)
-        {
-            modelBox = Field("Robot URDF model (relative to Config)"); modelBox.Text = ConfigPathService.Reference(root, robotModel); modelBox.IsReadOnly = selectOnly || saveOnly;
-        }
+        if (scenes) panel.Children.Add(new TextBlock { Text="Scene presets contain environment, camera, placement and props. Robot models are selected in Sequence Setup.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,8) });
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold }; panel.Children.Add(status);
         var buttons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) }; panel.Children.Add(buttons);
         BackdropCommand draft = BackdropCommand.Read(current.ToJson());
@@ -74,9 +71,9 @@ internal sealed class BackgroundLibraryWindow : Window
         else
         {
             name.IsReadOnly = category.IsReadOnly = description.IsReadOnly = true;
-            Button("No sequence preset", () => { Selected = null; DialogResult = true; });
+            Button("Use editor default", () => { Selected = null; DialogResult = true; });
         }
-        if (!saveOnly) Button(selectOnly ? "Use for sequence" : "Load selected", () =>
+        if (!saveOnly) Button(selectOnly ? "Use selected" : "Apply to sequence…", () =>
         {
             if (list.SelectedItem is not BackgroundLibraryItem item) throw new InvalidOperationException("Select a saved item first.");
             Selected = BackgroundLibrary.Read(root, item.FileName); DialogResult = true;

@@ -145,7 +145,11 @@ Lighting and tone controls affect the 3D scene; background images, video and int
 overlays retain their own appearance. Eye/Vent intensity and Audio LED Gain remain separate.
 
 **Reset this renderer** resets only the selected renderer's lighting, tone and lens reflectivity sliders to 1.00× and its anti-aliasing quality to the default.
-**Save Default** saves both profiles and the selected renderer to `URDFconfig.json`.
+Beside the renderer selector, **Keep preview rendering while idle** keeps the render loop active when the scene is still. It applies to both renderers and previews immediately. Leave it off to let the preview idle.
+
+**Smooth curved surfaces** is on by default. It smooths lighting on the robot’s curved mesh surfaces, including the head and tread animation frames. The first use prepares normals and saves a compressed cache under your local J5 Studio application data. Later launches reuse the cached normals. Changed meshes refresh their cache entries automatically. The same mesh geometry and collision shapes are used in both modes.
+
+**Save Default** saves smoothing, the idle setting, both profiles, and the selected renderer to `URDFconfig.json`.
 That renderer is then used by URDF views, including reopened and undocked views.
 **Back** restores both profiles and the renderer choice to their values when the window opened.
 Direct3D 11 remains experimental and falls back to WPF if unavailable.

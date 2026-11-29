@@ -1,31 +1,18 @@
 @echo off
-setlocal
-rem ======================================================================
-rem  Convert-To-Johnny5.bat
-rem  Converts audio to the Johnny 5 voice using Applio's command line
-rem  (older version: underscore options).
-rem
-rem  Single file(s):  Convert-To-Johnny5.bat "X:\Audio\line01.wav"
-rem      Each result is saved beside its original as name_j5.wav.
-rem      You can also drag one or more audio files onto this .bat file.
-rem
-rem  Folder:          Convert-To-Johnny5.bat "X:\inputs" ["X:\outputs"]
-rem      Every audio file in the folder is converted into the output
-rem      folder (OUT_DIR below if you don't give one).
-rem
-rem  No arguments:    converts IN_DIR into OUT_DIR (set below).
-rem
-rem  Calling from another program: set J5_NOPAUSE=1 first so the window
-rem  doesn't wait for a key at the end. The exit code is 0 when every file
-rem  converted and 1 when anything failed.
-rem ======================================================================
+setlocal DisableDelayedExpansion
+rem Use absolute paths for the Applio installation, model, and index.
+rem ConvertOneFileToJohnny5.bat "Applio folder" "model.pth" "voice.index" "take.wav" [more audio files]
+rem For folder mode, pass an input folder and an optional output folder after the index.
+rem Set J5_NOPAUSE=1 for unattended use. J5_OUTPUT sets the output of one file.
+rem Exit code 0 indicates success.
 
-rem ---- Locations ---------------------------------------------------------
-set "APPLIO=X:\Johnny5\Applio"
-set "MODEL_DIR=%APPLIO%\logs\ShortCircuit1"
-set "PTH=%MODEL_DIR%\ShortCircuit1_500e_29000s.pth"
-set "IN_DIR=X:\Johnny5\Audio\ToConvert"
-set "OUT_DIR=X:\Johnny5\Audio\Converted"
+if "%~4"=="" goto :usage
+set "APPLIO=%~f1"
+set "PTH=%~f2"
+set "INDEX=%~f3"
+shift
+shift
+shift
 
 rem ---- Voice settings: copy these from Applio's Inference tab ------------
 rem  PITCH           -24 to 24 (whole numbers)
@@ -36,6 +23,8 @@ rem  F0_METHOD       rmvpe, crepe, crepe-tiny, fcpe, or a hybrid[...] choice
 rem  SPLIT_AUDIO     True or False
 rem  CLEAN_AUDIO     True or False; CLEAN_STRENGTH 0.0 to 1.0 in steps of 0.1
 set "PITCH=0"
+rem The editor sets J5_PITCH. Accept only a whole semitone value in the supported range.
+if defined J5_PITCH for /l %%P in (-24,1,24) do if "%J5_PITCH%"=="%%P" set "PITCH=%%P"
 set "INDEX_RATE=0.3"
 set "PROTECT=0.33"
 set "VOLUME_ENV=1.0"
@@ -58,20 +47,15 @@ if not exist "%PTH%" (
     echo Voice model not found: "%PTH%"
     goto :fail
 )
-rem Use the model's index file: prefer the "added_" index, else any .index.
-set "INDEX="
-for %%I in ("%MODEL_DIR%\*.index") do set "INDEX=%%~fI"
-for %%I in ("%MODEL_DIR%\added_*.index") do set "INDEX=%%~fI"
-if not defined INDEX (
-    echo No .index file found in "%MODEL_DIR%".
+if not exist "%INDEX%" (
+    echo Voice index not found: "%INDEX%"
     goto :fail
 )
-echo Model : %PTH%
-echo Index : %INDEX%
+echo Model: "%PTH%"
+echo Index: "%INDEX%"
 echo.
 
 rem ---- Choose the mode from the first argument ---------------------------
-if "%~1"=="" goto :folder_default
 if exist "%~1\" goto :folder_args
 if exist "%~1" goto :file_mode
 echo Not found: "%~1"
@@ -81,8 +65,9 @@ rem ======================================================================
 rem  Single-file mode: every argument is a file; each result goes beside it
 rem ======================================================================
 :file_mode
-rem core.py finds its own files relative to the current folder.
-cd /d "%APPLIO%"
+if not defined J5_OUTPUT goto :next_file
+call :convert "%~f1" "%J5_OUTPUT%"
+goto :summary
 :next_file
 if "%~1"=="" goto :summary
 if exist "%~1\" goto :file_is_folder
@@ -106,18 +91,17 @@ rem  Folder mode
 rem ======================================================================
 :folder_args
 set "IN_DIR=%~f1"
+set "OUT_DIR=%IN_DIR%"
 if not "%~2"=="" set "OUT_DIR=%~f2"
-:folder_default
 if not exist "%IN_DIR%\" (
     echo Input folder not found: "%IN_DIR%"
     goto :fail
 )
 if not exist "%OUT_DIR%\" mkdir "%OUT_DIR%"
-echo From  : %IN_DIR%
-echo To    : %OUT_DIR%
+echo From: "%IN_DIR%"
+echo To: "%OUT_DIR%"
 echo.
-cd /d "%APPLIO%"
-for %%F in ("%IN_DIR%\*.wav" "%IN_DIR%\*.mp3" "%IN_DIR%\*.flac" "%IN_DIR%\*.ogg" "%IN_DIR%\*.m4a") do call :convert "%%~fF" "%OUT_DIR%\%%~nF%SUFFIX%.wav"
+for %%F in ("%IN_DIR%\*.wav" "%IN_DIR%\*.mp3" "%IN_DIR%\*.flac" "%IN_DIR%\*.ogg" "%IN_DIR%\*.m4a") do if exist "%%~fF" call :convert "%%~fF" "%OUT_DIR%\%%~nF%SUFFIX%.wav"
 goto :summary
 
 rem ======================================================================
@@ -125,11 +109,11 @@ rem  :convert "input file" "output file"
 rem ======================================================================
 :convert
 set "NAME=%~n1"
-call set "TAIL=%%NAME:~-3%%"
-if /i "%TAIL%"=="%SUFFIX%" goto :convert_skip
-echo Converting %~nx1 ...
-rem Remove an old result first, so success is judged by a new file appearing.
-if exist "%~2" del /q "%~2"
+if not defined J5_OUTPUT if /i "%NAME:~-3%"=="%SUFFIX%" goto :convert_skip
+echo Converting "%~nx1" ...
+if exist "%~2" goto :convert_failed
+rem core.py finds its own files relative to the current folder.
+pushd "%APPLIO%" || goto :convert_failed
 "%APPLIO%\env\python.exe" core.py infer ^
     --input_path "%~1" ^
     --output_path "%~2" ^
@@ -144,17 +128,19 @@ if exist "%~2" del /q "%~2"
     --clean_audio %CLEAN_AUDIO% ^
     --clean_strength %CLEAN_STRENGTH% ^
     --export_format WAV
-if errorlevel 1 goto :convert_failed
+set "RESULT=%ERRORLEVEL%"
+popd
+if not "%RESULT%"=="0" goto :convert_failed
 if not exist "%~2" goto :convert_failed
-echo    Saved: %~2
+echo    Saved: "%~2"
 set /a DONE+=1
 exit /b 0
 :convert_failed
-echo    FAILED: %~nx1
+echo    FAILED: "%~nx1"
 set /a FAILED+=1
 exit /b 0
 :convert_skip
-echo Skipping %~nx1 (already a converted file)
+echo Skipping "%~nx1" (already a converted file)
 set /a SKIPPED+=1
 exit /b 0
 
@@ -166,6 +152,8 @@ if not defined J5_NOPAUSE pause
 if %FAILED% GTR 0 exit /b 1
 exit /b 0
 
+:usage
+echo Usage: %~nx0 "Applio folder" "model.pth" "voice.index" "input audio"
 :fail
 echo.
 if not defined J5_NOPAUSE pause

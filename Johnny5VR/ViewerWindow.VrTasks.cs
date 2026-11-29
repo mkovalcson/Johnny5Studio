@@ -1,4 +1,4 @@
-using Johnny5.VrBridge;
+﻿using Johnny5.VrBridge;
 namespace Johnny5VR;
 internal sealed partial class ViewerWindow
 {
@@ -69,7 +69,7 @@ internal sealed partial class ViewerWindow
         session.Transport.Source=()=>
         {
             if(!editorMode)return new(player.Current?.Name??"No sequence loaded",player.Position,false,false,false,player.Running?"Playing · Standalone":"Standalone playback");
-            var pose=lastEditorFrame?.Pose;var motion=session.BodyMotion;
+            var pose=bufferedPose??lastEditorFrame?.Pose;var motion=session.BodyMotion;
             return new("VR Editor sequence",pose?.Cursor??0,pose?.Recording==true,pose?.HasTake==true,motion.Following,
                 motion.RecordingPending?motion.Status:pose?.RecordingMessage is {Length:>0} message?message:"Record or overdub from the current timeline cursor.")
                 {Rehearsal=true,Pending=motion.RecordingPending,Countdown=motion.Countdown,Elapsed=pose?.RecordedSeconds??0,Replaying=pose?.Replaying==true};
@@ -82,7 +82,7 @@ internal sealed partial class ViewerWindow
                 if(action is 2 or 8){BeginInvoke(new Action(()=>_=TransportRecord(action==8)));return;}
                 if(editorMode)
                 {
-                    var motion=session.BodyMotion;var pose=lastEditorFrame?.Pose;
+                    var motion=session.BodyMotion;var pose=bufferedPose??lastEditorFrame?.Pose;
                     if(action==1&&motion.Active){motion.Stop("Stopped from rehearsal panel",byUser:true);return;}
                     VrRecordingAction? request=action switch
                     {5=>VrRecordingAction.Replay,6=>VrRecordingAction.Keep,7=>VrRecordingAction.Discard,

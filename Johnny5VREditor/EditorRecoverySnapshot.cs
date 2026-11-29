@@ -106,6 +106,8 @@ namespace ServoAnimator
             {
                 Description = Sequence.Description,
                 UrdfBackgroundFile = Sequence.UrdfBackgroundFile,
+                UrdfRobotModelFile = Sequence.UrdfRobotModelFile,
+                UrdfSceneryModelFile = Sequence.UrdfSceneryModelFile,
                 CommandGroupNumbers = new(Sequence.CommandGroupNumbers ?? new()),
                 CommandGroupNames = new(Sequence.CommandGroupNames ?? new()),
                 CommandGroupTimelines = new(Sequence.CommandGroupTimelines ?? new()),

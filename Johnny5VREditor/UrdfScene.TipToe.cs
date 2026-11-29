@@ -17,9 +17,10 @@ internal sealed partial class UrdfScene
 {
     internal const string TipToeJoint = "TipToe";
     private TipToeGeometry _tipToe;
-    private readonly List<(MatrixTransform3D Extra, string Link)> _tipToeTransforms = new();
+    private readonly Dictionary<string, MatrixTransform3D> _tipToeTransforms = new(StringComparer.Ordinal);
     private double _tipToeRadians = double.NaN;
     internal bool HasTipToe => _tipToe != null;
+    internal double? RestTrackFloor => _tipToe?.RestTrackFloor;
     internal double TipToeRadians => double.IsNaN(_tipToeRadians) ? 0 : _tipToeRadians;
     internal TipToeGeometry.Pose TipToeMotion => _tipToe?.At(TipToeRadians) ?? default;
 
@@ -36,7 +37,7 @@ internal sealed partial class UrdfScene
                 if (joint.Node.Transform != null) group.Children.Add(joint.Node.Transform);
                 group.Children.Add(extra);
                 joint.Node.Transform = group;
-                _tipToeTransforms.Add((extra, joint.ChildLink));
+                _tipToeTransforms.Add(joint.ChildLink, extra);
             }
             SetTipToe(0);
         }
@@ -50,9 +51,10 @@ internal sealed partial class UrdfScene
         radians = Math.Clamp(radians, 0, TipToeGeometry.MaximumRadians);
         if (radians == _tipToeRadians) return false;
         _tipToeRadians = radians;
-        foreach (var (extra, link) in _tipToeTransforms) extra.Matrix = ToMatrix3D(_tipToe.RootChildMotion(link, radians));
-        // The caster wheels roll in from behind; SetCasterSwivel adds this to their own travel.
-        _tipToeWheelRoll = _tipToe.At(radians).CasterRoll / _tipToe.CasterWheelRadius * CasterWheelVisualRadius;
+        foreach (var (link, extra) in _tipToeTransforms) extra.Matrix = ToMatrix3D(_tipToe.RootChildMotion(link, radians));
+        UpdatePlanarActuators();
+        // The caster steers and rolls with the four-bar's longitudinal travel.
+        _tipToeWheelRoll = _tipToe.At(radians).CasterRoll;
         ReapplyCasterSwivel();
         return true;
     }

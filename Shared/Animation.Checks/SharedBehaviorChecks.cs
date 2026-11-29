@@ -65,12 +65,16 @@ internal static class SharedBehaviorChecks
             }
             Check(File.ReadAllText(file)==original,"Reading playback data leaves the sequence unchanged.");
             document.AudioFilePath=Path.Combine(root,"Projects/voice.wav");document.UrdfBackgroundFile=Path.Combine(root,"LibraryScenes/scene.json");
+            document.UrdfRobotModelFile=Path.Combine(root,"Models/Robots/test.urdf");document.UrdfSceneryModelFile=Path.Combine(root,"Models/Scenery/stage.urdf");
             document.Commands.Insert(0,new(){Servo=ServoNames.NoseBody,OffsetSeconds=3,NumericValue=12});
             var order=document.Commands.ToArray();document.Save(file);
             Check(document.Commands.SequenceEqual(order),"Saving sorts a copy without reordering the live document.");
             var loaded=AnimationDocument.Load(file);
             Check(loaded.Commands.Select(c=>c.OffsetSeconds).SequenceEqual(loaded.Commands.Select(c=>c.OffsetSeconds).Order()),"Saved commands are ordered by timeline position.");
             Check(loaded.AudioFilePath==Path.Combine("Projects","voice.wav")&&loaded.UrdfBackgroundFile==Path.Combine("LibraryScenes","scene.json"),"Movie/sequence asset references remain Config-relative.");
+            Check(loaded.UrdfRobotModelFile==Path.Combine("Models","Robots","test.urdf")&&loaded.UrdfSceneryModelFile==Path.Combine("Models","Scenery","stage.urdf"),"Sequence model choices save as portable Configuration references.");
+            using(var modelSource=SequenceSource.Load(file))
+                Check(modelSource.RobotModelReference==loaded.UrdfRobotModelFile&&modelSource.SceneryModelReference==loaded.UrdfSceneryModelFile,"Playback reads both saved sequence model choices.");
             string movie=Path.Combine(root,"movie.json");
             File.WriteAllText(movie,"""{/* legacy Player casing */ "DESCRIPTION":"Film","CREATEDDATE":"2000-01-01","SEQUENCES":["Projects/a.json","Projects/b.json"],"SEQUENCELOOPS":[true],"SEQUENCETRIGGERS":["","button"],}""");
             var film=MovieDocument.Load(movie);

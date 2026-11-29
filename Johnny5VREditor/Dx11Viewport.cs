@@ -14,6 +14,14 @@ internal sealed class Dx11Viewport : IDisposable
     private readonly D.DefaultEffectsManager _effects;
     private readonly H.PerspectiveCamera _camera = new();
     private bool _disposed;
+    private H.DPFCanvas _renderCanvas;
+    private long? _presentationBlockedSince;
+    internal string PresentationBlockedReason { get; private set; }
+    internal long BootstrapPresentations { get; private set; }
+    private SharpDX.Direct3D11.Query _completedFrame;
+    internal double CompletionMilliseconds { get; private set; }
+    internal long CompletedPresentations { get; private set; }
+    internal long DeferredPresentations { get; private set; }
     private D.IRenderHost _controlledHost;
     internal string AdapterName { get; }
     internal long RenderedFrames { get; private set; }
@@ -61,7 +69,12 @@ internal sealed class Dx11Viewport : IDisposable
         host.StartRenderLoop += StopAutomaticRendering;
         host.StopRendering();
     }
-    private void StopAutomaticRendering(object sender, EventArgs e) => ((D.IRenderHost)sender).StopRendering();
+    private void StopAutomaticRendering(object sender, EventArgs e)
+    {
+        ((D.IRenderHost)sender).StopRendering();
+        // A rebuilt front buffer needs a fresh frame even with a stationary scene.
+        if (!UrdfRenderLoop.Current.IsAdvancing) UrdfRenderLoop.Current.RequestFrame();
+    }
     internal void SetAntiAliasing(int quality, UrdfAntiAliasingMode mode = UrdfAntiAliasingMode.Msaa, int fxaaQuality = 3)
     {
         var level = mode == UrdfAntiAliasingMode.Fxaa ? D.MSAALevel.Disable : Math.Clamp(quality, 0, 3) switch
@@ -76,11 +89,73 @@ internal sealed class Dx11Viewport : IDisposable
         View.FXAALevel = fxaa;
         View.InvalidateRender();
     }
+    internal void SetModelVisible(Model3D model, bool visible) => Mirror.SetModelVisible(model, visible);
     internal void RenderFrame()
     {
         if (_disposed) return;
         ControlRenderHost();
-        _controlledHost?.UpdateAndRender();
+        if(_controlledHost==null)return;
+        if(_renderCanvas?.RenderHost!=_controlledHost)_renderCanvas=FindRenderCanvas(View);
+        var surface=_renderCanvas?.Source as System.Windows.Interop.D3DImage;
+        // A new/recreated D3DImage may not exist until the host draws its first
+        // frame. Do not require that image before allowing the bootstrap draw.
+        if(surface==null || !surface.IsFrontBufferAvailable)
+        {
+            if(_controlledHost.UpdateAndRender())
+            {
+                WaitForCompletedFrame();
+                var created=_renderCanvas?.Source as System.Windows.Interop.D3DImage;
+                if(created?.IsFrontBufferAvailable==true)
+                { BootstrapPresentations++;CompletedPresentations++;PresentationReady();return; }
+            }
+            DeferPresentation(surface==null?"Waiting for initial shared image":"Waiting for available front buffer");return;
+        }
+        // A zero-duration TryLock can continually lose to WPF's copy of the
+        // previous frame. Give it a short, bounded chance to release the image.
+        if(!surface.TryLock(new Duration(TimeSpan.FromMilliseconds(2))))
+        { DeferPresentation("Waiting for WPF image lock");return; }
+        try
+        {
+            if(!_controlledHost.UpdateAndRender())
+            { DeferPresentation("Waiting for render host");return; }
+            WaitForCompletedFrame();
+            if(surface.PixelWidth>0 && surface.PixelHeight>0)
+                surface.AddDirtyRect(new Int32Rect(0,0,surface.PixelWidth,surface.PixelHeight));
+            CompletedPresentations++;PresentationReady();
+        }
+        finally{surface.Unlock();}
+    }
+    private void PresentationReady(){_presentationBlockedSince=null;PresentationBlockedReason=null;}
+    private void DeferPresentation(string reason)
+    {
+        DeferredPresentations++;PresentationBlockedReason=reason;
+        _presentationBlockedSince??=Stopwatch.GetTimestamp();
+        if(PresentationMustFallback(Stopwatch.GetElapsedTime(_presentationBlockedSince.Value)))
+            throw new TimeoutException("Direct3D preview could not present a frame: "+reason+". Using WPF.");
+        UrdfRenderLoop.Current.RequestFrame();
+    }
+    internal static bool PresentationMustFallback(TimeSpan elapsed)=>elapsed>=TimeSpan.FromSeconds(2);
+    private static H.DPFCanvas FindRenderCanvas(DependencyObject parent)
+    {
+        if(parent is H.DPFCanvas canvas)return canvas;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)
+            if(FindRenderCanvas(VisualTreeHelper.GetChild(parent,i)) is {} found)return found;
+        return null;
+    }
+    private void WaitForCompletedFrame()
+    {
+        _completedFrame??=new SharpDX.Direct3D11.Query(_effects.Device,new SharpDX.Direct3D11.QueryDescription
+        {Type=SharpDX.Direct3D11.QueryType.Event,Flags=SharpDX.Direct3D11.QueryFlags.None});
+        var context=_effects.Device.ImmediateContext;
+        long started=Stopwatch.GetTimestamp();
+        context.End(_completedFrame);context.Flush();
+        while(!context.GetData(_completedFrame,SharpDX.Direct3D11.AsynchronousFlags.DoNotFlush,out int completed) || completed==0)
+        {
+            if(Stopwatch.GetElapsedTime(started).TotalSeconds>2)
+                throw new TimeoutException("Direct3D did not complete the shared preview frame.");
+            Thread.Yield();
+        }
+        CompletionMilliseconds=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
     }
     internal void Synchronize(Model3D source, PerspectiveCamera camera, double width, double height)
     {
@@ -109,6 +184,7 @@ internal sealed class Dx11Viewport : IDisposable
         View?.Items.Clear();
         if ((object)View is IDisposable disposable) disposable.Dispose();
         else View?.RenderHost?.EndD3D();
+        _completedFrame?.Dispose();_completedFrame=null;_renderCanvas=null;
         Mirror.Dispose();
         if (View != null) View.EffectsManager = null;
         _effects.Dispose();

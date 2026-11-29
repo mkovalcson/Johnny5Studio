@@ -14,7 +14,7 @@ internal sealed partial class UrdfScene
     private double _casterLastAngle = double.NaN;
     private double _casterLastLeft=double.NaN,_casterLastRight=double.NaN;
     // Extra wheel travel from TipToe (the wheels roll in as the arm swings down and the body moves forward).
-    private const double CasterWheelVisualRadius = .075;
+    private const double LegacyCasterWheelRadius = .075;
     private double _tipToeWheelRoll, _casterLastRoll = double.NaN;
     private void ReapplyCasterSwivel() => SetCasterSwivel(double.IsNaN(_casterLastAngle) ? 0 : _casterLastAngle,
         double.IsNaN(_casterLastLeft) ? 0 : _casterLastLeft, double.IsNaN(_casterLastRight) ? 0 : _casterLastRight);
@@ -57,11 +57,15 @@ internal sealed partial class UrdfScene
         if (!double.IsFinite(degrees)||!double.IsFinite(left)||!double.IsFinite(right) || _casterLastAngle == degrees&&_casterLastLeft==left&&_casterLastRight==right&&_casterLastRoll==_tipToeWheelRoll) return;
         _casterLastAngle = degrees;
         _casterLastLeft=left;_casterLastRight=right;_casterLastRoll=_tipToeWheelRoll;
-        left+=_tipToeWheelRoll;right+=_tipToeWheelRoll;
+        var tipToe = CasterWheelTravel.DuringTipToe(degrees, _tipToeWheelRoll, CasterTrail);
+        degrees = tipToe.Angle;
+        double wheelRadius = _tipToe?.CasterWheelRadius ?? LegacyCasterWheelRadius;
+        left += tipToe.Left;
+        right += tipToe.Right;
         foreach (var visual in _casterVisuals)
         {
             var matrix = visual.OriginalToWorld;
-            if(visual.Wheel!=0)matrix.RotateAt(new Quaternion(new Vector3D(0,1,0),(visual.Wheel==1?left:right)/CasterWheelVisualRadius*180/Math.PI%360),visual.Centre);
+            if(visual.Wheel!=0)matrix.RotateAt(new Quaternion(new Vector3D(0,1,0),(visual.Wheel==1?left:right)/wheelRadius*180/Math.PI%360),visual.Centre);
             matrix.RotateAt(new Quaternion(new Vector3D(0, 0, 1), degrees), _casterPivot);
             matrix.Append(visual.WorldToLink); visual.Transform.Matrix = matrix;
         }

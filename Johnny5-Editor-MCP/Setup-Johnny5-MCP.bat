@@ -14,6 +14,7 @@ rem (on many PCs "python" is only a Microsoft Store shortcut).
 set "PY="
 call :try "py -3"
 if not defined PY call :try "python"
+if not defined PY call :try "X:\Johnny5\Applio\env\python.exe"
 if not defined PY (
     echo Couldn't find a working Python 3.10 or newer. Install it from python.org
     echo ^(tick "Add python.exe to PATH"^), then run this again.

@@ -191,11 +191,11 @@ internal sealed partial class Renderer
                     {int slot=nextSlot++;liveStaticSlots[(layer.Node,frameMesh)]=slot;treadFresh.Add((data,slot));}
         if(nextSlot>20000)throw new InvalidOperationException("VR scene has too many accumulated mesh revisions. Return to standalone, then reconnect the editor.");
         var axes=new Matrix4x4(0,0,1,0,1,0,0,0,0,1,0,0,0,0,0,1);
-        float scale=frame.Model.Contains("FullBody",StringComparison.OrdinalIgnoreCase)?settings.RobotHeightMetres/Math.Max(.01f,frame.RobotHeight):1;
-        var placement=Matrix4x4.CreateScale(settings.Scale)*axes*Matrix4x4.CreateRotationY(settings.Heading*MathF.PI/180)*Matrix4x4.CreateTranslation(settings.Horizontal,0,-settings.Distance);
+        const float scale=1;
+        var placement=axes*Matrix4x4.CreateRotationY(settings.Heading*MathF.PI/180)*Matrix4x4.CreateTranslation(settings.Horizontal,0,-settings.Distance);
         var robotPlacement=Matrix4x4.CreateScale(scale)*Matrix4x4.CreateTranslation(0,0,-frame.RobotFloor*scale)*placement;
         poseFloor=Vector3.Transform(new Vector3(0,0,frame.RobotFloor),robotPlacement).Y;
-        poseHeight=frame.RobotHeight*scale*settings.Scale;
+        poseHeight=frame.RobotHeight;
         posePicker.Update(frame,robotPlacement);
         var stagePlacement=Matrix4x4.CreateTranslation(0,0,-frame.StageFloor)*placement;
         PoseState=frame.Pose is {} pose?pose with{Handles=pose.Handles.Select(h=>h with{Anchor=Vector3.Transform(h.Anchor,robotPlacement)}).ToArray()}:null;
@@ -377,7 +377,7 @@ internal sealed partial class Renderer
         Matrix4x4 livePaletteTarget(Matrix4x4 world)
         {
             var axes=new Matrix4x4(0,0,1,0,1,0,0,0,0,1,0,0,0,0,0,1);
-            var placement=Matrix4x4.CreateScale(settings.Scale)*axes*Matrix4x4.CreateRotationY(settings.Heading*MathF.PI/180)*Matrix4x4.CreateTranslation(settings.Horizontal,0,-settings.Distance);
+            var placement=axes*Matrix4x4.CreateRotationY(settings.Heading*MathF.PI/180)*Matrix4x4.CreateTranslation(settings.Horizontal,0,-settings.Distance);
             return world*placement;
         }
     }

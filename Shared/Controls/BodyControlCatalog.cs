@@ -21,10 +21,11 @@ public static class BodyControlCatalog
     {
         new(ServoNames.B_WaistLean, "WaistLean", -0.35, 0.35, "Waist: positive leans forward"),
         new(ServoNames.B_ChestTilt, "ChestTilt", -0.35, 0.35, "Chest: positive leans forward"),
+        new(ServoNames.B_ToolArmSwivel, "ToolArmSwivel", -55 * Math.PI / 180, Math.PI / 6, "Tool arm: trim the housing angle relative to its URDF rest position"),
         new(ServoNames.B_WaistSwivel, "WaistSwivel", -1.57, 1.57, "Waist swivel: positive turns the upper body to its left"),
         new(ServoNames.B_TipToe, "TipToe", 0, TipToeMaximum, "TipToe: both tracks rotate front-down about the pelvis drum (0 tracks flat, 100 = 61.3 degrees); the body rises, the caster four-bar swings down and the robot tips back onto the caster wheel"),
         new(ServoNames.B_PanelsOpen, "PanelsOpen", 0, PanelsOpenMaximum, "Waist panels: both doors swing open together on their outer hinges to show the LCD (0 closed, 100 fully open)"),
-        new(ServoNames.B_LaserLower, "LaserLower", 0, LaserLowerMaximum, "Shoulder laser: 0 up at 70 degrees, 100 lowered level, resting on the shoulder"),
+        new(ServoNames.B_LaserLower, "LaserLower", 0, LaserLowerMaximum, "Shoulder laser: 0 up at 70 degrees, 100 lowered level, just above the shoulder tube"),
         new(ServoNames.B_NeckLift, "NeckLift", -0.35, NeckLiftBackwardMaximum, "Neck linkage: positive swings backward and raises the head"),
         new(ServoNames.B_ShoulderRotateLeft, "ShoulderRotateLeft", -1, ShoulderRotateMaximum, "Left Shoulder rotate: lateral hub rotation through the raised vertical position"),
         new(ServoNames.B_ShoulderHugLeft, "ShoulderHugLeft", -.5, .5, "Left Shoulder hug: separate upright hinge between the yoke indentations"),

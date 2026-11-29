@@ -40,7 +40,7 @@ Expected result: webcam has priority on shared actuators unless the connected, e
 
 1. In Record, check Record Audio and choose a connected microphone.
 2. Speak and review the peak meter and clip indicator before arming.
-3. Optionally check Automatically Convert Voice when Recording Finishes.
+3. Optionally enable automatic voice conversion when you keep a take and choose the Applio folder, model, and index.
 4. Ready the take, start/stop with REC/F9, then Keep Take.
 5. Wait for the converted-file-ready status before playing the converted voice. Save the sequence.
 

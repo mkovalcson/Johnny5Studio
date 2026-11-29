@@ -18,7 +18,7 @@ internal static class ControllerFeedbackChecks
             check(pcm.Any(v=>v!=0),"Confirmation has audible sample data: "+toggle);
             using var file=new WaveFileWriter(Path.Combine(Diagnostics.Folder,"feedback-"+toggle+".wav"),new WaveFormat(24000,16,1));file.Write(pcm,0,pcm.Length);
         }
-        check(cues.Select(Convert.ToBase64String).Distinct().Count()==4,"All four setting sounds are distinct.");
+        check(cues.Select(Convert.ToBase64String).Distinct().Count()==Enum.GetValues<FollowToggle>().Length,"Every setting sound is distinct, including Movement and Hand.");
         check(VrMenu.SliderAt(0)==0&&VrMenu.SliderAt(1)==1&&Math.Abs(VrMenu.SliderAt(800f/1100)-.5f)<.001f,"VR slider maps its visible endpoints and midpoint and clamps out-of-range input.");
     }
 }

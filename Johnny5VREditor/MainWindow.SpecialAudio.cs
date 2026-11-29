@@ -57,7 +57,9 @@ public partial class MainWindow
         };
         var replace = new MenuItem { Header = "Special Audio Replace…" };
         replace.Click += (_, _) => SpecialAudioReplace(clip);
-        menu.Items.Add(timing); menu.Items.Add(replace); menu.IsOpen = true;
+        var convert = new MenuItem { Header = "Convert Voice with Applio…" };
+        convert.Click += (_, _) => ConvertTimelineAudio(clip);
+        menu.Items.Add(timing); menu.Items.Add(replace); menu.Items.Add(convert); menu.IsOpen = true;
     }
 
     // Promote primary audio only when a timing change is committed, after its undo snapshot.
@@ -124,6 +126,7 @@ public partial class MainWindow
                 else
                 {
                     replacedPlay.TextValue = ConfigPathService.ToRelative(ConfigRoot, destination);
+                    replacedPlay.VoiceConversion = null;
                     if (timeline != null && dialog.Retime && _primaryDuration > 0 && _audioOffset >= start)
                     {
                         _audioOffset = ServoCommand.TimeKey(start + timeline.Map(_audioOffset - start));

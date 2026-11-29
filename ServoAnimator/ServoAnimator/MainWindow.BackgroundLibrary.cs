@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 
 namespace ServoAnimator;
@@ -6,7 +6,6 @@ namespace ServoAnimator;
 public partial class MainWindow
 {
     private BackdropCommand _sequenceBackground;
-    private BackgroundLibraryItem _sequenceSceneItem;
     private string _sequenceBackgroundFile;
     private int _sequenceBackgroundRevision;
     private sealed record SceneViewState(RobotHeadView View, string Path, UrdfScene Model, UrdfFraming Frame, UrdfPresentationSettings TimelineBackground, UrdfStageSettings Stage = null);
@@ -44,17 +43,43 @@ public partial class MainWindow
         return new() { Background = background, Framing = view?.CaptureCurrentFraming() };
     }
     private string CurrentRobotModel => ApiUrdfView?.LoadedModelFile ?? UrdfModelSettings.Load(ConfigRoot).SelectedFile;
-    private void ApplyLibraryScene(BackgroundLibraryItem item)
+    private string UnsavedUrdfConfiguration()
     {
+        int separator = _savedConfigurationFingerprint?.IndexOf('\n') ?? -1;
+        if (separator < 0) return null;
+        string current = System.Text.Json.JsonSerializer.Serialize(_urdfConfig);
+        return _savedConfigurationFingerprint[(separator + 1)..] == current ? null : current;
+    }
+
+    private void MarkUrdfConfigurationSaved(string fingerprint)
+    {
+        int separator = _savedConfigurationFingerprint?.IndexOf('\n') ?? -1;
+        if (separator < 0) return;
+        _savedConfigurationFingerprint = _savedConfigurationFingerprint[..(separator + 1)] + fingerprint;
+        UpdateDocumentStatusIndicators();
+    }
+
+    private void ApplyLibraryScene(BackgroundLibraryItem item, UrdfScene.PreparedGeometry preparedGeometry = null,
+        string discardUrdfFingerprint = null)
+    {
+        item = new BackgroundLibraryItem { Name=item.Name,FileName=item.FileName,Settings=item.Settings,RobotModelFile=CurrentRobotModel };
         item.Settings.Validate(ConfigRoot);
         if (string.IsNullOrWhiteSpace(item.RobotModelFile) || !File.Exists(item.RobotModelFile))
             throw new InvalidDataException("Choose an existing robot URDF model for the scene.");
         string path = Path.GetFullPath(item.RobotModelFile);
+        var settings = UrdfModelSettings.Load(ConfigRoot);
+        bool switching = !string.Equals(settings.SelectedFile, path, StringComparison.OrdinalIgnoreCase);
+        if (switching && _urdfConfigWindow != null)
+            throw new InvalidOperationException("Close URDF Configuration before changing the robot model.");
+        if (switching && UnsavedUrdfConfiguration() is { } unsaved && unsaved != discardUrdfFingerprint)
+            throw new InvalidOperationException("Save or undo the current URDF configuration changes before changing models.");
+        var incoming = switching ? ConfigurationStore.LoadUrdf(ConfigRoot, path) : _urdfConfig;
         var before = CaptureSceneViews();
         // Parse every required scene before altering either viewport.
-        var prepared = before.Select(s => (State: s, Model: string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase) ? s.Model : UrdfScene.Load(path))).ToArray();
+        var prepared = before.Select(s => (State: s, Model: string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase) ? s.Model : preparedGeometry == null ? UrdfScene.Load(path) : UrdfScene.LoadPrepared(preparedGeometry, deferTreads: false))).ToArray();
         foreach (var s in before) s.View.PrepareBackdrop(item.Settings.Background);
-        var oldPresentation = _urdfConfig.Presentation;
+        var previous = UrdfConfiguration.CreateDefault(settings.SelectedFile);
+        previous.CopyFrom(_urdfConfig);
         try
         {
             foreach (var p in prepared)
@@ -63,13 +88,21 @@ public partial class MainWindow
                 if (!ReferenceEquals(p.Model, p.State.Model)) p.State.View.InstallModel(path, p.Model, frame);
                 p.State.View.SetTimelineBackground(item.Settings.Background); p.State.View.ApplyFraming(frame);
             }
-            var settings = UrdfModelSettings.Load(ConfigRoot);
             foreach (var old in before) if (!string.IsNullOrWhiteSpace(old.Path)) settings.Framing[old.Path] = old.Frame;
             settings.ModelFile = path; settings.ActiveSceneFile = item.FileName ?? "";
             settings.Framing[path] = ApiUrdfView?.CaptureCurrentFraming() ?? item.Settings.Framing ?? new();
+            if (!switching)
+            {
+                incoming.Presentation = item.Settings.Background.Clone();
+                ConfigurationStore.SaveUrdfModel(incoming, ConfigurationStore.UrdfConfigPath(ConfigRoot, path), ConfigRoot, path);
+            }
+            settings.Save(ConfigRoot);
+            if (switching) _urdfConfig.CopyFrom(incoming);
             _urdfConfig.Presentation = item.Settings.Background.Clone();
-            _urdfConfig.Save(Path.Combine(ConfigRoot, "URDFconfig.json")); settings.Save(ConfigRoot);
             ApplyUrdfConfigurationToViews();
+            ConfigureUrdfConfigWatcher();
+            if (switching)
+                MarkUrdfConfigurationSaved(System.Text.Json.JsonSerializer.Serialize(_urdfConfig));
             foreach (var p in prepared)
             {
                 p.State.View.SetTimelineBackground(null); p.State.View.ApplyFraming(item.Settings.Framing ?? p.State.Frame); p.State.View.RememberSavedFraming();
@@ -77,7 +110,7 @@ public partial class MainWindow
             _sequenceModelBaselines.Clear(); _timelineSceneModels.Clear(); _backdropTimeline.Clear(); _urdfTimelineBaselines.Clear();
             ResetControllerMotion(); _controllerPreview.Clear(); ClearCollisionCommandWarnings(); PushHeadPose();
         }
-        catch { _urdfConfig.Presentation = oldPresentation; RestoreSceneViews(before); throw; }
+        catch { _urdfConfig.CopyFrom(previous); RestoreSceneViews(before); throw; }
     }
     private void ApplyLibraryBackground(BackgroundLibraryItem item)
     {
@@ -110,7 +143,15 @@ public partial class MainWindow
             var window = new BackgroundLibraryWindow(ConfigRoot, CurrentBackground(), scenes: scenes, robotModel: CurrentRobotModel) { Owner = this };
             if (window.ShowDialog() == true && window.Selected != null)
             {
-                if (scenes) ApplyLibraryScene(window.Selected); else ApplyLibraryBackground(window.Selected);
+                var apply = new SceneApplyOptions();
+                if (scenes)
+                {
+                    var scope = new SceneApplyOptionsWindow(window.Selected.Name) { Owner=this };
+                    if (scope.ShowDialog()!=true) return;
+                    apply=scope.Result;
+                }
+                SetSequenceStartingSetup(SceneSettings.Merge(StartingSequenceSetup(),window.Selected.Settings,apply));
+                ShowStatus("Starting setup updated. Save the sequence to keep this choice.");
             }
             _sequenceBackgroundFile = null;
         }
@@ -118,23 +159,18 @@ public partial class MainWindow
     }
     private void AssignSequenceScene(BackgroundLibraryItem item)
     {
-        PushUndo("Set sequence scene");
-        _doc.UrdfBackgroundFile = item?.FileName ?? "";
-        _sequenceBackgroundFile = null;
-        ApplyBackdropTimeline(); UpdateDocumentStatusIndicators();
+        SetSequenceStartingSetup(item==null?null:SceneSettings.Merge(StartingSequenceSetup(),item.Settings,new SceneApplyOptions()));
     }
-    private void SequenceBackground_Click(object sender, RoutedEventArgs e)
+    private async void SequenceBackground_Click(object sender,RoutedEventArgs e)
     {
-        if (!CanEditBackground()) return;
+        if(!CanEditBackground())return;
         try
         {
-            var window = new BackgroundLibraryWindow(ConfigRoot, CurrentBackground(), true, _doc.UrdfBackgroundFile, scenes: true, robotModel: CurrentRobotModel) { Owner = this };
-            if (window.ShowDialog() != true) return;
-            AssignSequenceScene(window.Selected);
-            ShowStatus(window.Selected == null ? "Sequence scene cleared. Save the sequence to keep this change." :
-                $"Sequence uses {window.Selected.Name}. Save the sequence to keep this assignment.");
+            RefreshSequenceBackground();
+            var window=new SequenceSetupWindow(ConfigRoot,StartingSequenceSetup(ApiUrdfView?.CaptureCurrentFraming()),_doc.UrdfRobotModelFile??"") {Owner=this};
+            if(window.ShowDialog()==true)await ApplySequenceSetupAsync(window.Result,window.RobotModelFile);
         }
-        catch (Exception ex) { ShowStatus("Sequence scene: " + ex.Message); }
+        catch(Exception ex){ShowStatus("Sequence setup: "+ex.Message);}
     }
     private void RestoreSequenceModels()
     {
@@ -142,48 +178,23 @@ public partial class MainWindow
     }
     private void RefreshSequenceBackground()
     {
+        if (ApiUrdfView?.StartupPreviewPending == true) return;
         string file = _doc.UrdfBackgroundFile ?? "";
         if (_sequenceBackgroundFile != file)
         {
             RestoreSequenceModels();
-            _sequenceBackgroundFile = file; _sequenceBackground = null; _sequenceSceneItem = null; _trackPath = null; _sequenceBackgroundRevision++;
+            _sequenceBackgroundFile = file; _sequenceBackground = null; _trackPath = null; _sequenceBackgroundRevision++;
             if (file.Length > 0)
             {
                 try
                 {
                     var item = BackgroundLibrary.Read(ConfigRoot, file);
                     _sequenceBackground = item.Settings;
-                    if (!string.IsNullOrWhiteSpace(item.RobotModelFile)) _sequenceSceneItem = item;
+                   
                 }
                 catch (Exception ex) { ShowStatus("Sequence scene could not be loaded: " + ex.Message); }
             }
         }
-        if (_sequenceSceneItem == null) return;
-        // Also handles a second viewport opened after the sequence was selected.
-        try
-        {
-            List<SceneViewState> missing = null;
-            ForEachHeadView(v =>
-            {
-                if (!_sequenceModelBaselines.ContainsKey(v))
-                    (missing ??= new()).Add(new(v, v.LoadedModelFile, v.CurrentModelScene, v.CaptureCurrentFraming(), v.CaptureTimelineBackground()));
-            });
-            if (missing == null) return;
-            var ready = missing.Select(s => (State: s, Model: string.Equals(s.Path, _sequenceSceneItem.RobotModelFile, StringComparison.OrdinalIgnoreCase)
-                ? s.Model : UrdfScene.Load(_sequenceSceneItem.RobotModelFile))).ToArray();
-            foreach (var p in ready) p.State.View.PrepareBackdrop(_sequenceBackground.Background);
-            foreach (var p in ready)
-            {
-                _sequenceModelBaselines[p.State.View] = p.State;
-                if (!ReferenceEquals(p.Model, p.State.Model))
-                    p.State.View.InstallModel(_sequenceSceneItem.RobotModelFile, p.Model, _sequenceBackground.Framing ?? p.State.Frame);
-            }
-            if (ready.Length > 0) { ClearCollisionCommandWarnings(); PushHeadPose(); }
-        }
-        catch (Exception ex)
-        {
-            RestoreSequenceModels(); _sequenceSceneItem = null; _sequenceBackground = null;
-            ShowStatus("Sequence robot model could not be loaded: " + ex.Message);
-        }
+        // Existing saved scenes contribute staging only. The sequence owns its robot model.
     }
 }

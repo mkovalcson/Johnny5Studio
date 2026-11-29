@@ -1038,15 +1038,22 @@
     },
     {
       "id": "vr-following",
-      "title": "VR Follow Controls and Tuning",
+      "title": "VR Follow Controls, Cheat Sheet and Tuning",
       "file": "VrFollowing.md",
       "category": "VR Player and Editor",
       "keywords": [
         "vr",
         "follow",
         "controls",
-        "and",
-        "tuning"
+        "tuning",
+        "cheat sheet",
+        "controller",
+        "hand mode",
+        "finger tracking",
+        "point",
+        "fist",
+        "wrist",
+        "mirrored"
       ],
       "related": [
         "vr-guide"

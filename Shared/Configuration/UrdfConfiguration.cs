@@ -340,13 +340,23 @@ namespace ServoAnimator
             return defaults;
         }
 
-        public void Save(string path)
+        public void Save(string path) => Save(path, Path.GetDirectoryName(Path.GetFullPath(path)));
+
+        public void Save(string path, string configRoot)
         {
-            Presentation?.EnsureLocalImage(Path.GetDirectoryName(Path.GetFullPath(path)));
+            Presentation?.EnsureLocalImage(configRoot);
             Version = 10;
             Normalize();
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-            File.WriteAllText(path, ConfigurationPaths.Serialize(this, Path.GetDirectoryName(Path.GetFullPath(path)), JsonOptions()));
+            File.WriteAllText(path, ConfigurationPaths.Serialize(this, configRoot, JsonOptions()));
+        }
+
+        public UrdfConfiguration WithRenderDefaults(UrdfRenderDefaults defaults)
+        {
+            var preview = (UrdfConfiguration)MemberwiseClone();
+            preview.Rendering = Rendering.Clone();
+            defaults.ApplyTo(preview.Rendering);
+            return preview;
         }
 
         public void CopyFrom(UrdfConfiguration other)

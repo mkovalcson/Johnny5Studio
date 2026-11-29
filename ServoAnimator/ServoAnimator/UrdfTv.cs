@@ -61,6 +61,9 @@ public sealed class TvShowCommand
     public TvFit Fit { get; set; } = TvFit.Contain;
     /// <summary>Video position shown at the command time.</summary>
     public double StartSeconds { get; set; }
+    /// <summary>Playback length after the cue starts. Zero uses the full video.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double DurationSeconds { get; set; }
     public bool Loop { get; set; }
     /// <summary>Video volume, 0-100.</summary>
     public double Volume { get; set; } = 100;
@@ -70,6 +73,8 @@ public sealed class TvShowCommand
     public void Validate()
     {
         if (!double.IsFinite(StartSeconds) || StartSeconds < 0) throw new InvalidDataException("TV Show startSeconds must be zero or more.");
+        if (!double.IsFinite(DurationSeconds) || DurationSeconds < 0) throw new InvalidDataException("TV Show durationSeconds must be zero or more.");
+        if (!double.IsFinite(StartSeconds + DurationSeconds)) throw new InvalidDataException("TV Show start plus duration is too large.");
         if (!double.IsFinite(Volume) || Volume < 0 || Volume > 100) throw new InvalidDataException("TV Show volume must be between 0 and 100.");
         if (!IsBlank)
         {
@@ -156,11 +161,58 @@ internal static class TvTimeline
     }
 
     /// <summary>Video position to show, given its duration (null while unknown): wraps when looping, otherwise holds the end.</summary>
+    internal static (double Position, bool Ended) VideoPosition(TvShowCommand show, double seconds, double? sourceDuration)
+    {
+        bool capped = show.DurationSeconds > 0 && seconds - show.StartSeconds >= show.DurationSeconds - 1e-9;
+        if (capped)
+        {
+            seconds = show.StartSeconds + show.DurationSeconds;
+            if (show.Loop) seconds = Math.BitDecrement(seconds);
+        }
+        bool ended = capped || (!show.Loop && sourceDuration is > 0 && seconds >= sourceDuration.Value);
+        return (MediaPosition(seconds, sourceDuration, show.Loop), ended);
+    }
+
     internal static double MediaPosition(double seconds, double? duration, bool loop)
     {
         seconds = Math.Max(0, seconds);
         if (duration is not > 0) return seconds;
         return loop ? seconds % duration.Value : Math.Min(seconds, duration.Value);
+    }
+}
+
+/// <summary>How a TV screen frames its picture, from an optional &lt;tv_screen .../&gt; in its URDF link:
+/// superellipse_exponent="n" gives the face's outline, |x/a|^n + |y/b|^n = 1 (0 = square corners), and
+/// background="#RRGGBB" the margin colour around a letterboxed picture (black when absent, as on a TV).
+/// Cached per file version.</summary>
+internal static class TvScreenShape
+{
+    internal readonly record struct Look(double Exponent, byte Red, byte Green, byte Blue);
+    private static readonly Dictionary<(string File, string Link), (DateTime Stamp, Look Look)> Cache = new();
+    internal static double Exponent(string urdf, string link) => Read(urdf, link).Exponent;
+    internal static Look Read(string urdf, string link)
+    {
+        if (string.IsNullOrWhiteSpace(urdf) || string.IsNullOrWhiteSpace(link) || !File.Exists(urdf)) return default;
+        var stamp = File.GetLastWriteTimeUtc(urdf);
+        lock (Cache)
+        {
+            if (Cache.TryGetValue((urdf, link), out var known) && known.Stamp == stamp) return known.Look;
+            Look look = default;
+            try
+            {
+                var element = System.Xml.Linq.XDocument.Load(urdf).Root?.Elements("link")
+                    .FirstOrDefault(l => (string)l.Attribute("name") == link)?.Element("tv_screen");
+                double exponent = 0;
+                if (double.TryParse((string)element?.Attribute("superellipse_exponent"), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) && n >= 1 && n <= 100) exponent = n;
+                string hex = ((string)element?.Attribute("background") ?? "").Trim().TrimStart('#');
+                look = hex.Length == 6 && int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int rgb)
+                    ? new(exponent, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb) : new(exponent, 0, 0, 0);
+            }
+            catch (Exception ex) when (ex is IOException or System.Xml.XmlException) { }
+            Cache[(urdf, link)] = (stamp, look);
+            return look;
+        }
     }
 }
 

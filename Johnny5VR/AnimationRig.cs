@@ -1,4 +1,4 @@
-using ServoAnimator;
+﻿using ServoAnimator;
 using System.Numerics;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -9,11 +9,15 @@ namespace Johnny5VR;
 // uploaded each frame; a million-triangle model is never rebuilt on the CPU.
 internal sealed partial class AnimationRig
 {
-    private sealed record Joint(string Name,string Parent,string Type,Vector3 Axis,Matrix4x4 Origin,double Lower,double Upper,string Mimic,double Multiplier,double Offset);
+    private readonly Dictionary<string, Joint> jointsByName;
+    private readonly string modelFile,configRoot;
+    private sealed record Joint(string Name,string Parent,string Child,string Type,Vector3 Axis,Matrix4x4 Origin,double Lower,double Upper,string Mimic,double Multiplier,double Offset);
     private sealed record Calibration(string Servo,string Control,double Min,double Zero,double Max,string Unit,bool Reverse);
     private readonly UrdfConfiguration rigConfiguration;
+    internal bool SmoothCurvedBodySurfaces => rigConfiguration.Rendering.SmoothCurvedBodySurfaces;
     private readonly ServoConfiguration servoConfiguration;
     private readonly string[] links;
+    private readonly Vector3 laserWindow;
     private readonly Dictionary<string,int> indices;
     private readonly Dictionary<string,Joint> joints;
     private readonly Dictionary<string,Matrix4x4> rest=new();
@@ -28,14 +32,23 @@ internal sealed partial class AnimationRig
     private readonly HashSet<string> supportedJoints;
     private Matrix4x4 placement,inversePlacement;
     internal Matrix4x4[] Palette {get;}
+    internal FlexibleBellows? Bellows { get; }
+    private readonly Matrix4x4[] bellowsRings;
+    private readonly Matrix4x4 inverseBellowsMesh;
+    private int BellowsFirstBone => links.Length + 1;
+    internal int BellowsBone(Vector3 point) => BellowsFirstBone + Bellows!.Ring(point);
     internal Vector4 Apertures {get;private set;}
-    internal AnimationRig(string file,string config)
+    internal AnimationRig(string file,string config,ServoConfiguration? servoOverride=null,UrdfConfiguration? configurationOverride=null)
     {
+        modelFile=file;configRoot=config;
         var root=XDocument.Load(file).Root!;
+        var laser = root.Elements("link").FirstOrDefault(link => (string?)link.Attribute("name") == "body_laser_head_link");
+        var window = laser?.Elements("visual").FirstOrDefault(visual => (string?)visual.Attribute("name") == "body_laser_firing_window");
+        laserWindow = UrdfReader.Vec((string?)window?.Element("origin")?.Attribute("xyz"), new(.3355f, 0, .0545f));
         links=root.Elements("link").Select(l=>(string)l.Attribute("name")!).ToArray();
         indices=links.Select((s,i)=>(s,i)).ToDictionary(x=>x.s,x=>x.i+1);
         joints=root.Elements("joint").ToDictionary(j=>(string)j.Element("child")!.Attribute("link")!,j=>new Joint(
-            (string)j.Attribute("name")!,(string)j.Element("parent")!.Attribute("link")!,(string?)j.Attribute("type")??"fixed",
+            (string)j.Attribute("name")!,(string)j.Element("parent")!.Attribute("link")!,(string)j.Element("child")!.Attribute("link")!,(string?)j.Attribute("type")??"fixed",
             UrdfReader.Vec((string?)j.Element("axis")?.Attribute("xyz"),Vector3.UnitX),UrdfReader.Origin(j.Element("origin")),
             double.TryParse((string?)j.Element("limit")?.Attribute("lower"),System.Globalization.CultureInfo.InvariantCulture,out var lo)?lo:-Math.PI,
             double.TryParse((string?)j.Element("limit")?.Attribute("upper"),System.Globalization.CultureInfo.InvariantCulture,out var hi)?hi:Math.PI,
@@ -43,14 +56,22 @@ internal sealed partial class AnimationRig
             double.TryParse((string?)j.Element("mimic")?.Attribute("multiplier"),System.Globalization.CultureInfo.InvariantCulture,out var mult)?mult:1,
             double.TryParse((string?)j.Element("mimic")?.Attribute("offset"),System.Globalization.CultureInfo.InvariantCulture,out var offset)?offset:0));
         supportedJoints=joints.Values.Select(j=>j.Name).ToHashSet();
+        neckLiftLinkage=ReadNeckLiftLinkage(root);
+        jointsByName = joints.Values.ToDictionary(j => j.Name);
+        shoulderLaser = ShoulderLaserMotion.Read(root);
+        planarActuators = PlanarActuator.ReadAll(root)
+            .Where(a => indices.ContainsKey(a.AnchorLink) && jointsByName.ContainsKey(a.PivotJoint)
+                && jointsByName.ContainsKey(a.SlideJoint) && jointsByName.ContainsKey(a.DriveJoint))
+            .Select(a => (a, jointsByName[a.PivotJoint], joints.Values.Where(j => j.Mimic == a.SlideJoint).ToArray()))
+            .ToArray();
         tipToe=TipToeGeometry.FromUrdf(file);
         if(tipToe!=null)
         {
             string rootLink=links.FirstOrDefault(l=>!joints.ContainsKey(l))??"";
             rootChildren=joints.Where(j=>j.Value.Parent==rootLink).Select(j=>j.Key).ToArray();
         }
-        servoConfiguration = ConfigurationStore.LoadServos(config);
-        rigConfiguration = ConfigurationStore.LoadUrdf(config, file);
+        servoConfiguration = servoOverride??ConfigurationStore.LoadServos(config);
+        rigConfiguration = configurationOverride??ConfigurationStore.LoadUrdf(config, file);
         foreach (var channel in servoConfiguration.Servos)
             reversed[channel.Control.ToString()] = channel.Reversed;
         foreach (var gang in servoConfiguration.GangDirections)
@@ -81,7 +102,10 @@ internal sealed partial class AnimationRig
         foreach(string l in links)World(l);
         InitializeSecondary(file,config);
         InitializeEffects(file,config);
-        Palette=Enumerable.Repeat(Matrix4x4.Identity,links.Length+1).ToArray();SetPlacement(Matrix4x4.Identity);
+        Bellows = FlexibleBellows.Read(root);
+        bellowsRings = new Matrix4x4[Bellows?.RingCount ?? 0];
+        if (Bellows != null) Matrix4x4.Invert(Bellows.MeshRest, out inverseBellowsMesh);
+        Palette=Enumerable.Repeat(Matrix4x4.Identity,links.Length+1+bellowsRings.Length).ToArray();SetPlacement(Matrix4x4.Identity);
     }
     internal int Bone(string link)=>indices.GetValueOrDefault(link);
     internal Vector3 RestPoint(string link,Vector3 local)=>Vector3.Transform(Vector3.Transform(local,rest[link]),placement);
@@ -123,7 +147,7 @@ internal sealed partial class AnimationRig
             values["NeckTiltRight"]=(Extent("NeckTiltRight","NeckTiltLeft",tilt)+Extent("NeckTiltRight","NeckTiltRight",tilt))*.5;
         }
         foreach(var p in pose.Where(p=>p.Key.StartsWith("servo:B_")).OrderBy(p=>p.Value.Stamp)
-            .ThenBy(p=>Enum.TryParse<ServoNames>(p.Key[6..],out var s)&&BodyControlCatalog.IsGang(s)?0:1))
+            .ThenBy(p=>!Enum.TryParse<ServoNames>(p.Key[6..],out var s)?1:BodyControlCatalog.IsHandGang(s)?0:BodyControlCatalog.IsPairedGang(s)?2:1))
         {
             if(Enum.TryParse<ServoNames>(p.Key[6..],out var pairedServo)&&PairedBodyControls.Find(pairedServo) is {} pair)
             {
@@ -156,6 +180,15 @@ internal sealed partial class AnimationRig
             values[name]=zero+(v<0?-v*(range.Min-zero):v*(range.Max-zero));
         }
         if(GameLaserElevation is {} elevation)values["LaserLower"]=(70-elevation)*Math.PI/180;
+        if (shoulderLaser is { } laser)
+        {
+            var chest = jointsByName[laser.ChestJoint];
+            var chestPosition = Math.Clamp(values.GetValueOrDefault(laser.ChestJoint), chest.Lower, laser.ChestStop);
+            values[laser.ChestJoint] = chestPosition;
+            var (hinge, slide) = laser.Resolve(chestPosition, values.GetValueOrDefault(laser.RequestJoint));
+            values[laser.HingeJoint] = hinge;
+            values[laser.SlideJoint] = slide;
+        }
         foreach(var j in joints.Values.Where(j=>j.Mimic!=""))values[j.Name]=values.GetValueOrDefault(j.Mimic)*j.Multiplier+j.Offset;
         if(pose.TryGetValue("servo:BothEyePop",out var pop))foreach(string side in new[]{"Left","Right"})if(calibration.TryGetValue(side+"EyePop/"+side+"EyePop",out var c))values[side+"EyePop"]=Map(c,pop.Value)/1000;
         var worlds=new Dictionary<string,Matrix4x4>();
@@ -191,16 +224,37 @@ internal sealed partial class AnimationRig
             }
             return worlds[l]=w;
         }
+        SolveNeckLift(World,values,custom);
+        SolvePlanarActuators(World,values,custom);
         double Value(string s)=>pose.TryGetValue("servo:"+s,out var v)?v.Value:0;
-        // TipToe: the caster wheels roll in from behind as the four-bar swings down and the body moves forward.
-        if(tipToe!=null&&TipToeRadians>0){double roll=tipToe.At(TipToeRadians).CasterRoll;travel=travel with{CasterLeft=travel.CasterLeft+roll,CasterRight=travel.CasterRight+roll};}
+        if (tipToe != null && TipToeRadians > 0)
+        {
+            var caster = ServoAnimator.CasterWheelTravel.DuringTipToe(travel.Caster, tipToe.At(TipToeRadians).CasterRoll, CasterTrail);
+            travel = travel with { Caster = caster.Angle, CasterLeft = travel.CasterLeft + caster.Left, CasterRight = travel.CasterRight + caster.Right };
+        }
         var secondary=SecondaryTransforms(Value("URDFSpin")+Value("URDFStageHeading"),travel);
         var sceneMotion=Matrix4x4.CreateRotationZ((float)(Value("URDFSpin")*Math.PI/180))*Matrix4x4.CreateRotationX((float)(-Value("URDFRotate")*Math.PI/180))*Matrix4x4.CreateRotationZ((float)(Value("URDFStageHeading")*Math.PI/180))*Matrix4x4.CreateTranslation((float)(Value("URDFStageX")/100+travel.X),(float)(Value("URDFStageY")/100+travel.Y),0);
+        sceneMotion=AuthoredSceneMotion(pose,travel,sceneMotion);
         foreach(var l in links)World(l);
         var displayed=EffectWorlds(worlds);lastWorlds=displayed;lastScene=sceneMotion;
         foreach(var l in links){Matrix4x4.Invert(rest[l],out var inv);Palette[indices[l]]=HiddenAccessory(l)?default:inversePlacement*(FallFrame==null?secondary.GetValueOrDefault(l,Matrix4x4.Identity):Matrix4x4.Identity)*inv*displayed[l]*sceneMotion*placement;}
+        UpdateBellows(values, worlds);
         UpdateBolts();
     }
+    private void UpdateBellows(Dictionary<string, double> values, Dictionary<string, Matrix4x4> worlds)
+    {
+        if (Bellows is not { } geometry) return;
+        var lowerToFlange = Matrix4x4.Identity;
+        if (geometry.LowerLink is { } anchor && worlds.TryGetValue(anchor, out var lower) &&
+            Matrix4x4.Invert(worlds[geometry.Flange], out var flangeInverse))
+            lowerToFlange = lower * flangeInverse;
+        geometry.Fill((float)values.GetValueOrDefault(geometry.DriveJoint), bellowsRings, lowerToFlange);
+        var input = inversePlacement * inverseBellowsMesh;
+        var output = geometry.MeshRest * placement * Palette[indices[geometry.Shell]];
+        for (int i = 0; i < bellowsRings.Length; i++)
+            Palette[BellowsFirstBone + i] = input * bellowsRings[i] * output;
+    }
+
     internal (double Nod,double Tilt) NeckInputs(Dictionary<string,(double Value,double Stamp,string Servo)> pose)
     {
         return NeckMix.Inputs(servoConfiguration, pose);

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.IO.Pipes;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -91,6 +91,13 @@ public partial class MainWindow
                         if(!Enum.IsDefined(command))throw new InvalidDataException("Unknown VR editor command.");
                         await Dispatcher.InvokeAsync(()=>ExecuteVrInput(()=>RunVrCommand(command)));continue;
                     }
+                    if(op==9)
+                    {
+                        var payload=await Task.Run(()=>BufferedWire.Read(reader),stop);
+                        var request=await Task.Run(()=>BufferedWire.Decode<BufferedRequest>(payload),stop);
+                        var response=await Dispatcher.InvokeAsync(()=>{try{return HandleBufferedRecording(request);}catch(Exception ex){VrStartupDiagnostics.Write("Buffered recording",ex);return new BufferedReply{Error=ex.Message};}});
+                        var encoded=await Task.Run(()=>BufferedWire.Encode(response),stop);BufferedWire.Write(writer,encoded);continue;
+                    }
                     if(op==4)
                     {
                         var navigation=new VrEditorNavigation(reader.ReadInt32(),reader.ReadInt32(),reader.ReadSingle(),reader.ReadSingle());
@@ -142,8 +149,8 @@ public partial class MainWindow
                     writer.Write(packet.Length);writer.Write(encodeMs);await pipe.WriteAsync(packet,stop);await pipe.FlushAsync(stop);
                 }
             }
-            catch(Exception ex) when(ex is IOException or OperationCanceledException or ObjectDisposedException){if(stop.IsCancellationRequested)return;}
-            catch(Exception ex){System.Diagnostics.Trace.TraceError("VR bridge: "+ex);await Task.Delay(500,stop);}
+            catch(Exception ex) when(ex is IOException or OperationCanceledException or ObjectDisposedException){if(stop.IsCancellationRequested)return;VrStartupDiagnostics.Write("Scene bridge disconnected",ex);}
+            catch(Exception ex){VrStartupDiagnostics.Write("Scene capture failed",ex);System.Diagnostics.Trace.TraceError("VR bridge: "+ex);await Task.Delay(500,stop);}
         }
     }
 }
@@ -157,7 +164,7 @@ public sealed partial class RobotHeadView
     internal VrFrame CaptureVrScene(string status,bool following=false,bool useBackdrop=true)
     {
         _vrGraph??=new();
-        return _vrGraph.Capture(_sceneLightingRoot,_presentationModel,_stageModel,_vrRestBounds,(float)_stageFloor,LoadedModelFile,status,VrExtraGeometry(),!following||useBackdrop,following&&useBackdrop&&CaptureBackground().BackgroundMode==UrdfBackgroundMode.Urdf3D,_scene?.VrTreadState());
+        return _vrGraph.Capture(_sceneLightingRoot,_presentationModel,_stageModel,_vrRestBounds,(float)_stageFloor,LoadedModelFile,status,VrExtraGeometry(),!following||useBackdrop,following&&useBackdrop&&CaptureBackground().BackgroundMode==UrdfBackgroundMode.Urdf3D,_scene?.VrTreadState(), (float)_stageRobotAnchor.Z);
     }
 }
 
@@ -182,7 +189,7 @@ internal sealed class VrGraphCapture
         if(key is Freezable f&&!f.IsFrozen)f.Changed+=(_,_)=>{id.Revision++;id.Cached=null;if(key is MeshGeometry3D or BitmapSource or Brush)id.Value=++next;};
         return id;
     });
-    internal VrFrame Capture(Model3D root,Model3D robot,Model3D stage,Rect3D rest,float stageFloor,string model,string status,IEnumerable<(Model3D Model,bool Robot)> extra,bool includeBackdrop=true,bool forceStage=false,(double Step,double Left,double Right,(GeometryModel3D Visual,bool Left,MeshGeometry3D[] Frames)[] Layers)? treads=null)
+    internal VrFrame Capture(Model3D root,Model3D robot,Model3D stage,Rect3D rest,float stageFloor,string model,string status,IEnumerable<(Model3D Model,bool Robot)> extra,bool includeBackdrop=true,bool forceStage=false,(double Step,double Left,double Right,(GeometryModel3D Visual,bool Left,MeshGeometry3D[] Frames)[] Layers)? treads=null, float? groundHeight = null)
     {
         var nodes=new List<VrNode>();var meshes=new Dictionary<long,VrMesh>();var materials=new Dictionary<long,VrMaterial>();var textures=new Dictionary<long,VrTexture>();var lights=new List<VrLight>();
         CachedBranches=VisitedBranches=0;
@@ -277,7 +284,9 @@ internal sealed class VrGraphCapture
             }
             if(layers.Count>0)treadState=new(state.Step,state.Left,state.Right,layers.ToArray());
         }
-        return new(++sequence,status,model??"",(float)rest.Z,(float)rest.SizeZ,(float)rest.Z,nodes.ToArray(),meshes.Values.ToArray(),materials.Values.ToArray(),textures.Values.ToArray(),lights.ToArray()){Treads=treadState};
+        float floor = groundHeight ?? (float)rest.Z;
+        float height = (float)(rest.Z + rest.SizeZ) - floor;
+        return new(++sequence,status,model??"",floor,height,floor,nodes.ToArray(),meshes.Values.ToArray(),materials.Values.ToArray(),textures.Values.ToArray(),lights.ToArray()){Treads=treadState};
     }
     private VrMesh MeshData(MeshGeometry3D mesh)
     {
@@ -301,3 +310,5 @@ internal sealed class VrGraphCapture
     private static N.Vector4 Color(Color c)=>new(c.R/255f,c.G/255f,c.B/255f,c.A/255f);
     private static N.Matrix4x4 Matrix(Matrix3D m)=>new((float)m.M11,(float)m.M12,(float)m.M13,(float)m.M14,(float)m.M21,(float)m.M22,(float)m.M23,(float)m.M24,(float)m.M31,(float)m.M32,(float)m.M33,(float)m.M34,(float)m.OffsetX,(float)m.OffsetY,(float)m.OffsetZ,(float)m.M44);
 }
+
+

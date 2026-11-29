@@ -4,7 +4,7 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <Target Name="ReadStudioVersion" BeforeTargets="GetAssemblyVersion"
-          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsWpfTemporaryTargetAssembly)' != 'true' and '$(UseGeneratedEditorVersion)' != 'true'">
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsWpfTemporaryTargetAssembly)' != 'true'">
     <PropertyGroup>
       <_StudioVersionJson>$([System.IO.File]::ReadAllText('$(_StudioVersionRecord)'))</_StudioVersionJson>
       <Version>$([System.Text.RegularExpressions.Regex]::Match('$(_StudioVersionJson)', '&quot;version&quot;\s*:\s*&quot;([0-9]+\.[0-9]+\.[0-9]+)&quot;').Groups[1].Value)</Version>

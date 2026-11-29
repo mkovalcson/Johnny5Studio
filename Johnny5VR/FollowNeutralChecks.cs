@@ -47,8 +47,16 @@ internal static class FollowNeutralChecks
         Check(Math.Abs(mapper.Apply(reference,false,neutral,input,.02f).Targets[wrist]-.4f)<.0001f,"Scaling leaves the resting pose in place.");
         input.Settings[wrist]=new(2,0);
         Check(Math.Abs(mapper.Apply(moved,false,neutral,input,.02f).Targets[wrist]-1f)<.0001f,"200% input scaling doubles displacement.");
+        float scaledRoll=mapper.Apply(moved,false,neutral,input,.02f).Targets[wrist];
         var pointing=moved with{Left=arm with{Pointing=true}};
-        Check(mapper.Apply(pointing,false,neutral,input,.02f).Targets[wrist]==moved.Targets[wrist],"Assisted pointing bypasses filtering and scaling.");
+        Check(Math.Abs(mapper.Apply(pointing,false,neutral,input,.02f).Targets[wrist]-scaledRoll)<.0001f,"A point keeps normal wrist roll scaling: roll follows the controller.");
+        const string pitch="B_WristPitchLeft";
+        neutral[pitch]=.3f;input.Settings[pitch]=new(2,0);
+        var straight=moved with{Targets=new(moved.Targets){[pitch]=BodyTrackingSolver.StraightWristPitchRadians},Left=arm with{Fist=true}};
+        Check(mapper.Apply(straight,false,neutral,input,.02f).Targets[pitch]==BodyTrackingSolver.StraightWristPitchRadians,"A fist's straight wrist pitch bypasses neutral, filtering and scaling.");
+        Check(mapper.Apply(straight with{Left=arm with{Pointing=true}},false,neutral,input,.02f).Targets[pitch]==BodyTrackingSolver.StraightWristPitchRadians,"A point's straight wrist pitch bypasses neutral, filtering and scaling.");
+        Check(mapper.Apply(straight with{Left=arm},false,neutral,input,.02f).Targets[pitch]!=BodyTrackingSolver.StraightWristPitchRadians,"Without a point or fist the wrist pitch keeps its neutral and scaling.");
+        neutral.Remove(pitch);input.Settings.Remove(pitch);
         float FilterAt(float dt,int steps)
         {
             var f=new FollowInputFilter();f.Settings[wrist]=new(1,100);

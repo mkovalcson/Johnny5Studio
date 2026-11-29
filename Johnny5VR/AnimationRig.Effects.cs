@@ -34,8 +34,19 @@ internal sealed partial class AnimationRig
         accessory = rigConfiguration.Rendering.DefaultAccessory.ToString();
         SetEffects([],0);
     }
-    private bool HiddenAccessory(string link)=>link.StartsWith("body_laser_",StringComparison.Ordinal)&&
-        (link=="body_laser_toolbox_link"?!ToolboxVisible:link=="body_laser_head_link"?!LaserVisible:!LaserVisible&&!ToolboxVisible);
+    private bool HiddenAccessory(string link)
+    {
+        if (!link.StartsWith("body_laser_", StringComparison.Ordinal)) return false;
+        const string extendedSupport = "body_laser_extended_support_link";
+        return link switch
+        {
+            "body_laser_head_link" => !LaserVisible,
+            _ when link.StartsWith("body_laser_extended_", StringComparison.Ordinal) => !LaserVisible,
+            "body_laser_toolbox_link" => !ToolboxVisible,
+            "body_laser_support_link" when indices.ContainsKey(extendedSupport) => !ToolboxVisible,
+            _ => !LaserVisible && !ToolboxVisible
+        };
+    }
     private Dictionary<string,Matrix4x4> EffectWorlds(Dictionary<string,Matrix4x4> live)
     {
         if(FallFrame is not {} frame||FallApart==null)return live;
@@ -44,19 +55,29 @@ internal sealed partial class AnimationRig
         {
             if(shown.TryGetValue(l,out var existing))return existing;
             Matrix4x4 world;
-            if(FallApart.Has(l))world=BakedFallApart.Blend(live[l],FallApart.Sample(l,frame),weight);
+            // The head falls as one piece; the joints inside it (eyes, flaps, nose, vents, MFR, whip) stay live on it.
+            if(FallApart.Has(l)&&!InFallenHead(l))world=BakedFallApart.Blend(live[l],FallApart.Sample(l,frame),weight);
             else if(joints.TryGetValue(l,out var joint)){Matrix4x4.Invert(live[joint.Parent],out var inverse);world=live[l]*inverse*Show(joint.Parent);}
             else world=live[l];
             return shown[l]=world;
         }
         foreach(var link in links)Show(link);return shown;
     }
+    internal IReadOnlyDictionary<string,int> LinkIndices=>indices;
+    private readonly Dictionary<string,bool> fallenHead=[];
+    /// <summary>A link below the head's root, which moves with the fallen head instead of its own baked pose.</summary>
+    private bool InFallenHead(string link)
+    {
+        if(fallenHead.TryGetValue(link,out var known))return known;
+        bool inside=joints.TryGetValue(link,out var joint)&&(joint.Parent=="head_offset_link"||InFallenHead(joint.Parent));
+        return fallenHead[link]=inside;
+    }
     private void UpdateBolts()
     {
         Bolts.Clear();var active=new HashSet<(double,int)>();
         if(LaserVisible&&lastWorlds.TryGetValue("body_laser_head_link",out var laser))
         {
-            var transform=laser*lastScene*placement;var muzzle=Vector3.Transform(new(.3355f,0,.0545f),transform);
+            var transform=laser*lastScene*placement;var muzzle=Vector3.Transform(laserWindow,transform);
             var aim=Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitX,transform));
             float scale=Vector3.TransformNormal(Vector3.UnitX,placement).Length();
             foreach(var command in effects.Where(c=>c.Servo=="FireLaser"&&c.Time<=effectTime))

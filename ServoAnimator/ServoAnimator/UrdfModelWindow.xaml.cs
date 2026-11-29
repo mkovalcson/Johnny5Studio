@@ -12,7 +12,7 @@ namespace ServoAnimator
 
         public UrdfModelWindow()
         {
-            InitializeComponent();
+            RobotHeadView.InitializeForStartup(InitializeComponent);
             StateChanged += (_, _) =>
             {
                 if (WindowState != WindowState.Minimized)

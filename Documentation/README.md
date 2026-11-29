@@ -39,6 +39,11 @@ Sequence editing (Desktop and VR Editor):
   other, the torso (including the shoulder laser), the waist and the tracks on the full-body
   model, sampled from the URDF's own meshes (no collision meshes needed).
 
+Scenery:
+- `Matrix-Construct-Detailed-Chairs.md`: the Matrix Construct room with detailed tufted wingback
+  chairs and a 1950s console television (`MatrixConstruct_detailed.urdf`), built from procedural
+  models; the original backdrop is unchanged.
+
 Plans: `Future-Features-List.md`.
 
 Conventions used across this work:

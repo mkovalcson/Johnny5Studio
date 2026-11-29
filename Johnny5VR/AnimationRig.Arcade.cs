@@ -8,7 +8,7 @@ internal sealed partial class AnimationRig
     {
         if(!lastWorlds.TryGetValue("body_laser_head_link",out var laser))throw new InvalidOperationException("Choose the full-body Johnny 5 robot with the shoulder laser.");
         var transform=laser*lastScene*placement;
-        return(Vector3.Transform(new(.3355f,0,.0545f),transform),Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitX,transform)));
+        return(Vector3.Transform(laserWindow,transform),Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitX,transform)));
     }
     internal float GameScale=>Vector3.TransformNormal(Vector3.UnitX,placement).Length();
     internal Vector3 GameBase=>Vector3.Transform(Vector3.Zero,placement);

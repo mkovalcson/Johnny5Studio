@@ -16,15 +16,22 @@ internal sealed partial class ViewerWindow
         var motion=vr.BodyMotion;menu.LivePoseStatus=menu.LivePlaybackStatus=menu.LiveBodyMotionStatus=false;menu.GoBack=recordingMenuParent??BuildBodyMotionMenu;
         void Run(Action action,bool close=false){try{action();if(close)menu.Navigation.Close();else BuildBodyRecordingMenu();}catch(Exception ex){menu.Detail(ex.Message);}}
         menu.Set("Body recording / overdub",[
-            new("Start recording from timeline cursor",()=>Run(()=>{vr.RobotPose.Enabled=false;vr.EditorPanel?.Hide();motion.StartRecording(false,3);SetTransportVisible(true);},true)),
-            new("Start overdub with sequence audio and motion",()=>Run(()=>{vr.RobotPose.Enabled=false;vr.EditorPanel?.Hide();motion.StartRecording(true,3);SetTransportVisible(true);},true)),
+            new("Record in Player from timeline cursor",()=>Run(()=>{vr.RobotPose.Enabled=false;vr.EditorPanel?.Hide();motion.StartRecording(false,3);SetTransportVisible(true);},true)),
+            new("Overdub in Player with sequence audio and motion",()=>Run(()=>{vr.RobotPose.Enabled=false;vr.EditorPanel?.Hide();motion.StartRecording(true,3);SetTransportVisible(true);},true)),
             new("Stop recording — review take",()=>Run(()=>motion.RecordingAction(VrRecordingAction.Stop))),
-            new("Replay draft with sequence audio",()=>Run(()=>motion.RecordingAction(VrRecordingAction.Replay),true)),
+            new("Replay draft with audio",()=>Run(()=>motion.RecordingAction(VrRecordingAction.Replay),true)),
             new("Keep take on timeline (one Undo)",()=>Run(()=>motion.RecordingAction(VrRecordingAction.Keep))),
             new("Discard take",()=>Run(()=>motion.RecordingAction(VrRecordingAction.Discard))),
             new("Choose recording groups…",BuildRecordingGroupsMenu),
+            new(bufferedPending!=null?"Retry sending retained Player take":"Player recording keeps a local recovery file",()=>{if(bufferedPending!=null)_=RetryBufferedTransfer();else menu.Detail("Takes are buffered at the Player tracking rate. Editor scene/screen traffic is suspended; completed takes return for Replay / Keep / Discard. Recovery files are under Diagnostics/BufferedTakes.");}),
+            new("Recover Player recording…",()=>_=RecoverBufferedRecording()),
+            new("Microphone and Applio settings…",()=>Run(()=>
+            {
+                vr.EditorPanel?.Show();
+                editor?.Command(VrEditorCommand.ConfigureBodyRecordingAudio);
+            },true)),
             new("Back to body calibration / following",BuildBodyMotionMenu)],
-            (lastEditorFrame?.Pose?.RecordingMessage??motion.Status)+"\nNeck capture defaults OFF; existing face tracking and audio play unchanged. Armed controls replace their recorded interval only when you Keep. B or opening the menu stops for review. Recording runs at 1×, up to 10 minutes; overdub ends at the sequence end. Save the sequence after Keep.");
+            (bufferedPose?.RecordingMessage??lastEditorFrame?.Pose?.RecordingMessage??motion.Status)+"\nRecording is buffered in the Player; Editor preview traffic is suspended. Neck capture defaults OFF; Overdub plays existing audio. Microphone recording is optional. Armed controls replace their recorded interval only when you Keep. B or opening the menu stops for review. Recording runs at 1×, up to 10 minutes; overdub ends at the sequence end. Save the sequence after Keep.");
         menu.LiveBodyRecordingStatus=true;
     }
     private void BuildRecordingGroupsMenu()
@@ -53,6 +60,7 @@ internal sealed partial class ViewerWindow
             new(motion.Following?"Stop following (hold current pose)":"Follow my movements / re-center",()=>Run(()=>{if(motion.Following)motion.Stop();else{vr.RobotPose.Enabled=false;vr.EditorPanel?.Hide();motion.StartFollowing();}menu.Navigation.Close();})),
             new("Record / overdub body movements…",()=>OpenRecordingMenu(BuildBodyMotionMenu)),
             new("Follow settings · Backdrop, status, feedback",BuildFollowSettingsMenu),
+            new("View the controller cheat sheet",()=>{vr.CheatSheet.Show();menu.Navigation.Close();}),
             new("Stop / cancel calibration",()=>{motion.Stop();menu.Navigation.Close();}),
             new("Insert changed pose at timeline cursor",()=>Run(()=>{motion.Stop("Following stopped before insertion",byUser:true);vr.RobotPose.Insert();menu.Navigation.Close();})),
             new("Return to calibration / close menu",()=>menu.Navigation.Close()),

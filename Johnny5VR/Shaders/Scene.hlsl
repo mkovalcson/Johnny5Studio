@@ -8,6 +8,7 @@ cbuffer Frame : register(b0)
     float4 KeyColor;
     float4 KeyDirection;
     float4 Mouth;
+    float4 Beam;
 };
 struct Bone {row_major float4x4 transform;};
 StructuredBuffer<Bone> Bones:register(t0);
@@ -17,16 +18,17 @@ Texture2DArray Images:register(t2);
 SamplerState LinearSampler:register(s0);
 StructuredBuffer<float4> RingColors:register(t3);
 struct Input { float3 position:POSITION; float3 normal:NORMAL; float4 color:COLOR; uint bone:BLENDINDICES; float3 morph:TEXCOORD0; uint iris:TEXCOORD1; float2 uv:TEXCOORD2; uint mouth:TEXCOORD3; };
-struct Pixel { float4 position:SV_POSITION; float3 normal:NORMAL; float4 color:COLOR; float3 world:TEXCOORD0;float2 uv:TEXCOORD1;nointerpolation uint material:TEXCOORD2;nointerpolation uint mouth:TEXCOORD3; };
+struct Pixel { float4 position:SV_POSITION; float3 normal:NORMAL; float4 color:COLOR; float3 world:TEXCOORD0;float2 uv:TEXCOORD1;nointerpolation uint material:TEXCOORD2;nointerpolation uint mouth:TEXCOORD3;nointerpolation uint robot:TEXCOORD4; };
 Pixel VS(Input v)
 {
     float delta=v.iris==1?Apertures.x:v.iris==2?Apertures.y:0;
     float3 world=mul(float4(v.position+v.morph*delta,1),Bones[v.bone].transform).xyz;
     if(Flags.z>1.5)world=v.position;
-    Pixel p;p.position=mul(float4(world,1),ViewProjection);p.normal=mul(float4(v.normal,0),Bones[v.bone].transform).xyz;p.color=v.color;if(Flags.z>1.5)p.normal=v.normal;p.world=world;p.uv=v.uv;p.material=Flags.y>0?v.bone:0;p.mouth=v.mouth;return p;
+    Pixel p;p.position=mul(float4(world,1),ViewProjection);p.normal=mul(float4(v.normal,0),Bones[v.bone].transform).xyz;p.color=v.color;if(Flags.z>1.5)p.normal=v.normal;p.world=world;p.uv=v.uv;p.material=Flags.y>0?v.bone:0;p.mouth=v.mouth;p.robot=v.bone>0&&Flags.y==0&&Flags.z==0?1:0;return p;
 }
 float4 PS(Pixel p, bool front:SV_IsFrontFace):SV_TARGET
 {
+    if(Beam.z>0&&p.robot>0){if(Beam.x<=0)discard;clip(Beam.x-frac(sin(dot(floor(p.position.xy),float2(12.9898,78.233)))*43758.5453));p.color.rgb=lerp(p.color.rgb,float3(.45,.78,1),Beam.y*.65);}
     if(Flags.z>1.5)
     {
         float3 n=normalize(p.normal),view=normalize(EyePosition.xyz-p.world);if(dot(n,view)<0)n=-n;
@@ -95,3 +97,4 @@ float4 PS(Pixel p, bool front:SV_IsFrontFace):SV_TARGET
     }
     return float4(saturate(color),p.color.a);
 }
+

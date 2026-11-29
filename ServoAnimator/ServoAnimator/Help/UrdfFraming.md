@@ -1,4 +1,6 @@
-﻿# URDF Scene Setup
+> Sequence defaults are now edited in **Sequence Setup**. Background and scene cues on the timeline take over at their own times. Scene presets never choose a robot model. See [Sequence setup and scene presets](SequenceSetup.md).
+
+# URDF Scene Setup
 
 Open **Config > URDF Scene Setup**. The five tabs separate **Robot**, **Background**, **Robot Position**, **Camera**, and **Animation**. The saved-scene selector and the name of the scene being edited stay at the top. Apply, Save Scene, Save Scene As… and Close stay at the bottom.
 

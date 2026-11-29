@@ -21,6 +21,20 @@ internal sealed class Dx11SceneMirror : IDisposable
     private readonly HashSet<MeshEntry> _dirtyMeshes = new();
     private readonly HashSet<MaterialEntry> _dirtyMaterials = new();
     private Link _root;
+    private long _cacheFrame;
+    private const int SpareMeshLimit=128;
+    private const long SpareMeshBytes=256L*1024*1024;
+    private Link _visibilityTarget;
+
+    // Hide a resident subtree without disposing its nodes or GPU resources.
+    internal void SetModelVisible(Model3D source, bool visible)
+    {
+        if (source == null) return;
+        if (_visibilityTarget == null || _visibilityTarget.Disposed || !ReferenceEquals(_visibilityTarget.Source, source))
+            _visibilityTarget = _root?.Find(source);
+        if (_visibilityTarget != null)
+            _visibilityTarget.Element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
     internal int MeshCount => _meshes.Count;
     internal int MaterialCount => _materials.Count;
     internal long GeometryUpdates { get; private set; }
@@ -28,6 +42,7 @@ internal sealed class Dx11SceneMirror : IDisposable
 
     internal void Synchronize(Model3D source)
     {
+        _cacheFrame++;
         if (!ReferenceEquals(source, _root?.Source))
         {
             Root.Children.Clear(); _root?.Dispose(); ClearCaches();
@@ -42,14 +57,25 @@ internal sealed class Dx11SceneMirror : IDisposable
         foreach (var material in _dirtyMaterials.ToArray()) material.Update();
         _dirtyMaterials.Clear();
         // Rebuilt iris meshes and transient effect materials must not accumulate indefinitely.
-        foreach (var pair in _meshes.Where(p => p.Value.Users == 0 && (!p.Key.IsFrozen || _meshes.Count > 256)).ToArray())
+        foreach (var pair in _meshes.Where(p => p.Value.Users == 0 && !p.Key.IsFrozen).ToArray())
         { pair.Value.Dispose(); _meshes.Remove(pair.Key); }
+        // The resident robot can already exceed 256 meshes. Count spare meshes,
+        // rather than resident meshes, or every tread phase is evicted immediately.
+        var spare=_meshes.Where(p=>p.Value.Users==0).OrderByDescending(p=>p.Value.LastUsed).ToArray();
+        long retainedBytes=0;
+        for(int index=0;index<spare.Length;index++)
+        {
+            retainedBytes+=spare[index].Value.EstimatedBytes;
+            if(index<SpareMeshLimit && retainedBytes<=SpareMeshBytes)continue;
+            spare[index].Value.Dispose();_meshes.Remove(spare[index].Key);
+        }
         foreach (var pair in _materials.Where(p => p.Value.Consumers.Count == 0 && (!p.Key.IsFrozen || _materials.Count > 128)).ToArray())
         { pair.Value.Dispose(); _materials.Remove(pair.Key); }
     }
     private MeshEntry Mesh(MeshGeometry3D source)
     {
         if (!_meshes.TryGetValue(source, out var entry)) _meshes.Add(source, entry = new(this, source));
+        entry.LastUsed=_cacheFrame;
         return entry;
     }
     private MaterialEntry Material(Material source)
@@ -60,6 +86,7 @@ internal sealed class Dx11SceneMirror : IDisposable
     }
     private void ClearCaches()
     {
+        _visibilityTarget = null;
         foreach (var entry in _meshes.Values) entry.Dispose();
         foreach (var entry in _materials.Values) entry.Dispose();
         _meshes.Clear(); _materials.Clear(); _dirty.Clear(); _dirtyMeshes.Clear(); _dirtyMaterials.Clear();
@@ -97,6 +124,13 @@ internal sealed class Dx11SceneMirror : IDisposable
             if (!source.IsFrozen) source.Changed += Changed;
             Update();
         }
+        internal Link Find(Model3D source)
+        {
+            if (ReferenceEquals(Source, source)) return this;
+            foreach (var child in _children)
+                if (child.Find(source) is { } found) return found;
+            return null;
+        }
         private void Changed(object sender, EventArgs args) => _owner._dirty.Add(this);
         internal void Update()
         {
@@ -112,8 +146,20 @@ internal sealed class Dx11SceneMirror : IDisposable
                         if (link != null) old.Remove(link); else link = new Link(_owner, child);
                         next.Add(link);
                     }
-                    var target = (H.GroupModel3D)Element; target.Children.Clear();
-                    foreach (var child in next) target.Children.Add(child.Element);
+                    var target = (H.GroupModel3D)Element;
+                    // Clearing a live group detaches all its GPU nodes, including unchanged robot meshes.
+                    // Reconcile only the changed children so transient ink/effects do not reload the scene.
+                    var wanted=next.Select(child=>child.Element).ToHashSet();
+                    for(int index=target.Children.Count-1;index>=0;index--)
+                        if(!wanted.Contains(target.Children[index]))target.Children.RemoveAt(index);
+                    for(int index=0;index<next.Count;index++)
+                    {
+                        var element=next[index].Element;
+                        if(index<target.Children.Count&&ReferenceEquals(target.Children[index],element))continue;
+                        int previousIndex=target.Children.IndexOf(element);
+                        if(previousIndex>=0)target.Children.RemoveAt(previousIndex);
+                        target.Children.Insert(index,element);
+                    }
                     foreach (var child in old) child.Dispose();
                     _children = next;
                     break;
@@ -179,6 +225,8 @@ internal sealed class Dx11SceneMirror : IDisposable
         private readonly MeshGeometry3D _source;
         internal D.MeshGeometry3D Geometry { get; } = new();
         internal int Users;
+        internal long LastUsed;
+        internal long EstimatedBytes => (long)_source.Positions.Count*32+(long)_source.TriangleIndices.Count*4;
         internal MeshEntry(Dx11SceneMirror owner, MeshGeometry3D source)
         { _owner = owner; _source = source; if (!source.IsFrozen) source.Changed += Changed; Update(); }
         private void Changed(object s, EventArgs e) => _owner._dirtyMeshes.Add(this);

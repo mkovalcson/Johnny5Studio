@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // MainWindow.xaml.cs
 //
 // The heart of the application. Logical sections (marked with #region):
@@ -161,7 +161,7 @@ namespace ServoAnimator
         // command list and a user-facing action description are stored. Undo
         // swaps the current list with the top snapshot (pushing the current
         // one and its description onto redo); any NEW edit clears redo.
-        private sealed record UndoEntry(List<ServoCommand> Commands, string Description, double AudioOffset, List<ServoNames> Splines, PrimaryAudioSnapshot PrimaryAudio, string BackgroundFile, GroupMetadata Groups);
+        private sealed record UndoEntry(List<ServoCommand> Commands, string Description, double AudioOffset, List<ServoNames> Splines, PrimaryAudioSnapshot PrimaryAudio, string BackgroundFile, GroupMetadata Groups, string RobotModelFile, string SceneryModelFile, string SequenceSetup);
         private readonly List<UndoEntry> _undoStack = new();
         private readonly List<UndoEntry> _redoStack = new();
         private const int UndoLimit = 100;
@@ -232,7 +232,7 @@ namespace ServoAnimator
         // Live-reload the selected Configuration folder's URDFconfig.json.
         // FileSystemWatcher can raise several events for one save, so a short
         // dispatcher debounce applies the final complete file once.
-        private FileSystemWatcher _urdfConfigWatcher;
+        private FileSystemWatcher _urdfConfigWatcher, _urdfModelConfigWatcher;
         private readonly DispatcherTimer _urdfConfigReloadTimer = new()
         {
             Interval = TimeSpan.FromMilliseconds(250),
@@ -387,7 +387,10 @@ namespace ServoAnimator
 
         public MainWindow()
         {
-            InitializeComponent();
+            RobotHeadView.InitializeForStartup(InitializeComponent);
+            EmbeddedHeadView.StartupModelResolver = ResolveStartupModelAsync;
+            EmbeddedHeadView.StartupRobotLoaded += RefreshStartupRobot;
+            EmbeddedHeadView.StartupPreviewReady += RefreshStartupScene;
             EditorTimelineGrid.LayoutUpdated += (_, _) => FitEditorPanels();
             foreach (var engine in _controllerEngines.Values) engine.RelativeMotion = AdvanceControllerRelative;
             StateChanged += (_, _) =>
@@ -487,8 +490,9 @@ namespace ServoAnimator
             Spline.PointAdded += Spline_PointAdded;
             Spline.PointDeleted += Spline_PointDeleted;
             Spline.DragCompleted += () => { _dragUndoPushed = false; RefreshAfterEdit(); };
-            ((System.Windows.Data.CompositeCollection)SplineLegend.ItemsSource)
-                .OfType<System.Windows.Data.CollectionContainer>().Single().Collection = _legend;
+            var legendView = System.Windows.Data.CollectionViewSource.GetDefaultView(_legend);
+            legendView.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(SplineLegendItem.Section)));
+            SplineLegend.ItemsSource = legendView;
             InitializeTimelineLayout();
 
             UpdateTitle();
@@ -508,6 +512,8 @@ namespace ServoAnimator
 
             Loaded += (_, _) =>
             {
+                try
+                {
                 // First run: use a deployed child Config folder when present;
                 // otherwise retain the live project's sibling Config
                 // discovery behavior.
@@ -570,6 +576,8 @@ namespace ServoAnimator
                 InitializeFocusControl();
                 InitializeControllers();
                 InitializeFaceTracking();
+                }
+                finally { _startupDocumentReady.TrySetResult(true); }
             };
         }
 
@@ -596,7 +604,7 @@ namespace ServoAnimator
             _videoAudio.Dispose();
             _backgroundMovieKeys?.Dispose();
             _controllerTimer.Stop();
-            UrdfRenderLoop.Current.RemoveTargets(RenderControllerPreview);
+            UrdfRenderLoop.Current.RemovePreview(RenderControllerPreview);
             DisableControllerInput();
             _controllers?.Dispose();
             _editorApi?.Dispose();
@@ -607,6 +615,7 @@ namespace ServoAnimator
             SaveLastActiveDocument();
             if (_head != null) { _head.ForceClose = true; _head.Close(); }
             _urdfConfigReloadTimer.Stop();
+            _urdfModelConfigWatcher?.Dispose();
             _urdfConfigWatcher?.Dispose();
             _urdfConfigWatcher = null;
             _movieMetadataWatcher?.Dispose();
@@ -624,7 +633,8 @@ namespace ServoAnimator
             if (_folders == null) return;
             try
             {
-                bool sequenceDirty = SequenceHasUnsavedChanges();
+                RefreshSequenceAssetPickers();
+            bool sequenceDirty = SequenceHasUnsavedChanges();
                 bool movieDirty = MovieHasUnsavedChanges();
                 bool configurationDirty = ConfigurationHasUnsavedChanges();
                 if (!sequenceDirty && !movieDirty && !configurationDirty)
@@ -1161,6 +1171,7 @@ namespace ServoAnimator
         {
             _lastPlaybackRenderingTime = TimeSpan.MinValue;
             _previewFrameCadence.Reset();
+            _beamFrameCadence.Reset();
             _lastInformationalRefreshMs = 0;
             if (_playbackRenderingSubscribed) return;
             UrdfRenderLoop.Current.AddAnimation(Playback_Rendering);
@@ -1171,6 +1182,7 @@ namespace ServoAnimator
         {
             if (!_playbackRenderingSubscribed) return;
             UrdfRenderLoop.Current.RemoveAnimation(Playback_Rendering);
+            ForEachHeadView(view => view.PauseTvTimeline());
             _playbackRenderingSubscribed = false;
         }
 
@@ -1181,6 +1193,7 @@ namespace ServoAnimator
             if (_lastPlaybackRenderingTime == frameTime) return;
             _lastPlaybackRenderingTime = frameTime;
             _refreshPreviewThisFrame = _previewFrameCadence.IsDue(frameTime);
+            _refreshBeamThisFrame = _beamFrameCadence.IsDue(frameTime);
             Timer_Tick(this, EventArgs.Empty);
         }
 
@@ -1345,6 +1358,8 @@ namespace ServoAnimator
                 if (!QueueTimelineHardwarePose(t)) return;
                 UpdateServoState(t);
             }
+            else if (_refreshBeamThisFrame && !_editingUrdfFraming && !_meetingActive && PlaybackOutputAllowed(false))
+                ApplyBeamTimeline(syncSound: false);
         }
 
         /// <summary>
@@ -2066,16 +2081,14 @@ namespace ServoAnimator
             var win = new UrdfConfigWindow(_urdfConfig, _servoConfig,
                 (servo, value) =>
                 {
-                    ApplyUrdfConfigurationToViews();
                     // Normal URDF calibration rows preview the complete logical gang.
-                    ForEachHeadView(h => h.SetServo(servo, value));
+                    HoldCalibrationPreview(servo, null, value);
                 },
                 (servo, control, value) =>
                 {
-                    ApplyUrdfConfigurationToViews();
                     // Sub-gang flap calibration previews only the physical
                     // children owned by the selected Upper or Lower row.
-                    ForEachHeadView(h => h.SetChildServo(servo, control, value));
+                    HoldCalibrationPreview(servo, control, value);
                 },
                 () =>
                 {
@@ -2127,13 +2140,15 @@ namespace ServoAnimator
                     // writing URDFconfig.json.
                     ApplyUrdfConfigurationToViews();
                     PushHeadPose();
-                }, captureFraming: () => ApiUrdfView?.CaptureCurrentFraming())
+                }, captureFraming: () => ApiUrdfView?.CaptureCurrentFraming(), modelFile: UrdfModelSettings.Load(ConfigRoot).SelectedFile)
             { Owner = this };
 
+            win.OpenRenderSettings = () => UrdfRenderSettings_Click(this, new RoutedEventArgs());
             _urdfConfigWindow = win;
             win.Closed += (_, _) =>
             {
                 _urdfConfigWindow = null;
+                _calibrationPreview.Clear();
                 UpdateDocumentStatusIndicators();
                 // Calibration test sliders temporarily override the displayed pose.
                 // Restore the editor/timeline pose after the modeless window closes.
@@ -2143,15 +2158,51 @@ namespace ServoAnimator
             win.Show();
         }
 
+        /// <summary>While URDF Model Configuration is open, its Servo Position
+        /// preview owns the controls it has touched: timeline refreshes,
+        /// playback and pose editing re-apply the preview on top until the
+        /// window closes, which restores the timeline pose.</summary>
+        private readonly Dictionary<(ServoNames Servo, RobotControls? Child), double> _calibrationPreview = new();
+
+        private void HoldCalibrationPreview(ServoNames servo, RobotControls? child, double value)
+        {
+            if (child == null)
+                foreach (var key in _calibrationPreview.Keys.Where(k => k.Servo == servo && k.Child != null).ToList())
+                    _calibrationPreview.Remove(key);
+            else _calibrationPreview.Remove((servo, null));
+            _calibrationPreview[(servo, child)] = value;
+            // Calibration edits change _urdfConfig in place. A view already showing
+            // that object only needs re-mapping; a full re-apply (disk read of the
+            // model settings, presentation, renderer) on every slider tick made the
+            // window crawl. Other views (render-settings preview, another model)
+            // still get the full refresh.
+            ClearCollisionCommandWarnings();
+            bool shared = true;
+            ForEachHeadView(h => shared &= h.UsesUrdfConfiguration(_urdfConfig));
+            if (!shared) ApplyUrdfConfigurationToViews();
+            var items = _calibrationPreview.Select(p => (p.Key.Servo, p.Key.Child, p.Value)).ToArray();
+            ForEachHeadView(h => h.ApplyCalibrationPreview(items, calibrationChanged: true));
+        }
+
+        private void ReapplyCalibrationPreview()
+        {
+            if (_urdfConfigWindow == null || _calibrationPreview.Count == 0) return;
+            var items = _calibrationPreview.Select(p => (p.Key.Servo, p.Key.Child, p.Value)).ToArray();
+            ForEachHeadView(h => h.ApplyCalibrationPreview(items, calibrationChanged: false));
+        }
+
         private void ApplyUrdfConfigurationToViews()
         {
             // Collision results depend on the calibrated URDF extents/zeroes
             // and inherited servo directions. A calibration change invalidates
             // any command-time collision markers just like a command edit does.
             ClearCollisionCommandWarnings();
+            string selected = UrdfModelSettings.Load(ConfigRoot).SelectedFile;
             ForEachHeadView(h =>
             {
-                h.SetUrdfConfiguration(_urdfConfig);
+                var config = h.LoadedModelFile is { } model && !string.Equals(model, selected, StringComparison.OrdinalIgnoreCase)
+                    ? ConfigurationStore.LoadUrdf(ConfigRoot, model) : _urdfConfig;
+                h.SetUrdfConfiguration(WithUrdfRenderPreview(config, h.LoadedModelFile ?? selected));
                 h.SetServoConfiguration(_servoConfig);
                 ConfigureMotionView(h);
             });
@@ -2163,6 +2214,18 @@ namespace ServoAnimator
         ///
         /// NeckNodUp and NeckTiltRight combine through NeckMix into the same
         /// two piston targets used by face tracking and hardware.</summary>
+        private void RefreshStartupRobot()
+        {
+            ApplyUrdfConfigurationToViews();
+            PushHeadPose();
+        }
+
+        private void RefreshStartupScene()
+        {
+            ApplyBackdropTimeline();
+            PushHeadPose();
+        }
+
         private void PushHeadPose()
         {
             if (!PlaybackOutputAllowed(false)) return;
@@ -2260,6 +2323,8 @@ namespace ServoAnimator
 
             if (EmbeddedHeadView != null) ApplyPose(EmbeddedHeadView);
             if (_head?.HeadView != null) ApplyPose(_head.HeadView);
+            ReapplyCalibrationPreview();
+            ApplyPropTimeline();
 
             // RGB rings are evaluated from the sequence playhead rather than a
             // separate wall-clock timer. This makes the URDF match Arduino
@@ -2411,6 +2476,8 @@ namespace ServoAnimator
             ForEachHeadView(v => v.SnapCalibratedMotion = true);
             try { UpdateServoState(_cursorTime); }
             finally { ForEachHeadView(v => v.SnapCalibratedMotion = false); }
+            // A seek must finish presenting the new pose before the preview sleeps.
+            ForEachHeadView(v => v.RequestSettledPreviewFrame());
             UpdateCommandsAtPointList();
         }
 
@@ -2447,7 +2514,7 @@ namespace ServoAnimator
                     c.ValueDisplay, ServoCommand.IsUrdfOnly(c.Servo) ? "—" : c.SpeedDisplay, $"{c.OffsetSeconds:0.000}", BrushFor(c.Servo),
                     $"{c.Servo}{(c.Control.HasValue ? $" [{ControlLabels.Text(c.Control.ToString())}]" : "")}\n{c.ValueDisplay} · {c.SpeedDisplay} · {c.OffsetSeconds:F3} s" +
                     (string.IsNullOrWhiteSpace(c.Reason) ? "" : $"\n{c.Reason}"))
-                    { Command = c, SplineEnabled = SplineServosEnabled().Contains(c.Servo) });
+                    { Command = c, SplineEnabled = SplineServosEnabled().Contains(c.Servo), Inspected = IsInspected(c.Servo, c.Control) });
             if (CommandsAtPointList.Items.Count > 0)
                 CommandsAtPointList.SelectedIndex = Math.Clamp(keep, 0, CommandsAtPointList.Items.Count - 1);
         }
@@ -2494,7 +2561,7 @@ namespace ServoAnimator
             int i = CommandsAtPointList.SelectedIndex;
             if (i < 0 || i >= cmds.Count) return;
             PushUndo($"Delete {cmds[i].Servo} command at {_cursorTime:F3} s");
-            if (!string.IsNullOrEmpty(cmds[i].GroupId)) _doc.Commands.RemoveAll(c => c.GroupId == cmds[i].GroupId);
+            if (!string.IsNullOrEmpty(cmds[i].GroupId) && cmds[i].GroupId != _editingCommandGroup) _doc.Commands.RemoveAll(c => c.GroupId == cmds[i].GroupId);
             else _doc.Commands.Remove(cmds[i]);
             RefreshAfterEdit();
             ShowStatus("Selected command deleted");
@@ -2503,9 +2570,10 @@ namespace ServoAnimator
         /// <summary>Rebuild the command-marker list from the unique command offsets.</summary>
         private void RefreshMarkers()
         {
-            Waveform.MarkerLanes = VisibleCommands.GroupBy(c => ServoCommand.TimeKey(c.OffsetSeconds))
+            EnsureInspectDocument();
+            Waveform.MarkerLanes = TimelineVisibleCommands.GroupBy(c => ServoCommand.TimeKey(c.OffsetSeconds))
                 .ToDictionary(g => g.Key, g => g.Select(c => TimelineLanes.For(c.Servo)).Distinct().ToArray());
-            Waveform.Markers = VisibleCommands
+            Waveform.Markers = TimelineVisibleCommands
                 .Select(c => ServoCommand.TimeKey(c.OffsetSeconds))
                 .Distinct()
                 .OrderBy(t => t)
@@ -2538,7 +2606,7 @@ namespace ServoAnimator
                         throw new InvalidOperationException("Cannot cancel a command change without its original snapshot.");
                     var before = _undoStack[^1];
                     _undoStack.RemoveAt(_undoStack.Count - 1);
-                    RestoreSnapshot(before.Commands, refresh: false, audioOffset: before.AudioOffset, splines: before.Splines, primaryAudio: before.PrimaryAudio, backgroundFile: before.BackgroundFile, groups: before.Groups);
+                    RestoreSnapshot(before.Commands, refresh: false, audioOffset: before.AudioOffset, splines: before.Splines, primaryAudio: before.PrimaryAudio, backgroundFile: before.BackgroundFile, groups: before.Groups, sequenceSetup: before.SequenceSetup);
                     accepted = false;
                     ShowStatus("Command change canceled");
                 }
@@ -2735,7 +2803,7 @@ namespace ServoAnimator
         /// Keeping this window modeless leaves the URDF camera/buttons fully
         /// operational while commands are being edited. Draft rows are merged
         /// and checked for conflicts before they enter the playable timeline.</summary>
-        private void EditCommandsAtCursor(ServoCommand focusCommand = null)
+        private void EditCommandsAtCursor(ServoCommand focusCommand = null, string groupScope = null)
         {
             if (_commandEditorWindow != null)
             {
@@ -2747,6 +2815,7 @@ namespace ServoAnimator
 
             AnimationDocument source = _doc;
             double editTime = _cursorTime;
+            groupScope ??= GroupEditScopeAt(editTime, focusCommand);
             var editor = new CommandEditorWindow(_doc, _cursorTime,
                                                  MoveServoNow,      // numeric variant
                                                  MoveServoNow,      // text variant (RGBCommand)
@@ -2754,6 +2823,7 @@ namespace ServoAnimator
                                                  ConfigureServoSpeedNow,
                                                  ConfigureChildServoSpeedNow,
                                                  LibraryCommandsFolder(),
+                                                 ConfigRoot,
                                                  SplineServosEnabled(),
                                                  (commands, splineChanges) =>
                                                  {
@@ -2778,10 +2848,11 @@ namespace ServoAnimator
                                                      ApplySplineSettings(splines);
                                                      return true;
                                                  },
-                                                 focusCommand)
+                                                 focusCommand, groupScope)
             {
                 Owner = this,
             };
+            if (groupScope != null) editor.Title += $" · {GroupDisplayName(groupScope)}";
             _commandEditorWindow = editor;
             editor.Closed += (_, _) =>
             {
@@ -3411,6 +3482,10 @@ namespace ServoAnimator
                 .ThenBy(x => x.index)
                 .Select(x => x.command)
                 .ToArray();
+            // Transport rebuilds indexes too. Preserve prop/ink history when authored inputs are unchanged.
+            _propPlaybackSourceKey=JsonSerializer.Serialize(new { commands=_orderedCommands,
+                splines=SplineServosEnabled().OrderBy(servo=>servo), _doc.UrdfBackgroundFile,
+                _doc.UrdfRobotModelFile,_doc.UrdfSceneryModelFile,_doc.UrdfSequenceSetup,root=ConfigRoot });
 
             _gangCommandIndex.Clear();
             _gangSpeedCommandIndex.Clear();
@@ -3490,7 +3565,7 @@ namespace ServoAnimator
                         .Select(g => !_doc.HiddenCommandGroups.Contains(g.Last().GroupId)).ToArray(),
                     Min = mn,
                     Max = mx,
-                    Visible = !_lineVisible.TryGetValue(s, out bool lv) || lv,
+                    Visible = InspectIncludesCurve(s) && (!_lineVisible.TryGetValue(s, out bool lv) || lv),
                 });
             }
             Spline.Curves = curves;
@@ -4047,11 +4122,11 @@ namespace ServoAnimator
 
         private void UpdateDocumentStatusIndicators()
         {
+            RefreshSequenceAssetPickers();
             bool sequenceDirty = SequenceHasUnsavedChanges();
             // A new draft has no Movie block yet, so keep its header and editor visible.
             if (SequenceDescriptionPanel != null)
-                SequenceDescriptionPanel.Visibility = _movieItems.Any(item => PathsEqual(item.FilePath, _jsonPath))
-                    ? Visibility.Collapsed : Visibility.Visible;
+                SequenceDescriptionPanel.Visibility = Visibility.Visible;
             if (SequenceFileText != null)
             {
                 string name = string.IsNullOrWhiteSpace(_jsonPath) ? CurrentMovieDraft?.Name ?? "(unsaved)" : Path.GetFileNameWithoutExtension(_jsonPath);
@@ -4097,16 +4172,19 @@ namespace ServoAnimator
         private void PushUndo(string description)
         {
             _undoStack.Add(new UndoEntry(Snapshot(),
-                string.IsNullOrWhiteSpace(description) ? "Edit timeline" : description.Trim(), _audioOffset, SplineServosEnabled(), CapturePrimaryAudio(), _doc.UrdfBackgroundFile, CaptureGroupMetadata()));
+                string.IsNullOrWhiteSpace(description) ? "Edit timeline" : description.Trim(), _audioOffset, SplineServosEnabled(), CapturePrimaryAudio(), _doc.UrdfBackgroundFile, CaptureGroupMetadata(), _doc.UrdfRobotModelFile, _doc.UrdfSceneryModelFile, _doc.UrdfSequenceSetup?.ToJson() ?? ""));
             if (_undoStack.Count > UndoLimit) _undoStack.RemoveAt(0);
             _redoStack.Clear();
         }
 
-        private void RestoreSnapshot(List<ServoCommand> snap, bool refresh = true, double? audioOffset = null, List<ServoNames> splines = null, PrimaryAudioSnapshot primaryAudio = null, string backgroundFile = null, GroupMetadata groups = null)
+        private void RestoreSnapshot(List<ServoCommand> snap, bool refresh = true, double? audioOffset = null, List<ServoNames> splines = null, PrimaryAudioSnapshot primaryAudio = null, string backgroundFile = null, GroupMetadata groups = null, string robotModelFile = null, string sceneryModelFile = null, string sequenceSetup = null)
         {
             RestoreGroupMetadata(groups);
             _doc.Commands = snap.Select(c => c.Clone()).ToList();
             if (backgroundFile != null) _doc.UrdfBackgroundFile = backgroundFile;
+            if (robotModelFile != null) _doc.UrdfRobotModelFile = robotModelFile;
+            if (sceneryModelFile != null) _doc.UrdfSceneryModelFile = sceneryModelFile;
+            if (sequenceSetup != null) _doc.UrdfSequenceSetup = sequenceSetup.Length==0?null:BackdropCommand.Read(sequenceSetup);
             if (splines != null) ApplySplineSettings(splines);
             if (audioOffset.HasValue)
             {
@@ -4141,8 +4219,8 @@ namespace ServoAnimator
             {
                 UndoEntry entry = _undoStack[^1];
                 _undoStack.RemoveAt(_undoStack.Count - 1);
-                _redoStack.Add(new UndoEntry(Snapshot(), entry.Description, _audioOffset, SplineServosEnabled(), CapturePrimaryAudio(), _doc.UrdfBackgroundFile, CaptureGroupMetadata()));
-                RestoreSnapshot(entry.Commands, refresh: false, audioOffset: entry.AudioOffset, splines: entry.Splines, primaryAudio: entry.PrimaryAudio, backgroundFile: entry.BackgroundFile, groups: entry.Groups);
+                _redoStack.Add(new UndoEntry(Snapshot(), entry.Description, _audioOffset, SplineServosEnabled(), CapturePrimaryAudio(), _doc.UrdfBackgroundFile, CaptureGroupMetadata(), _doc.UrdfRobotModelFile, _doc.UrdfSceneryModelFile, _doc.UrdfSequenceSetup?.ToJson() ?? ""));
+                RestoreSnapshot(entry.Commands, refresh: false, audioOffset: entry.AudioOffset, splines: entry.Splines, primaryAudio: entry.PrimaryAudio, backgroundFile: entry.BackgroundFile, groups: entry.Groups, robotModelFile: entry.RobotModelFile, sceneryModelFile: entry.SceneryModelFile, sequenceSetup: entry.SequenceSetup);
             }
 
             _restoringHistory = true;
@@ -4196,10 +4274,10 @@ namespace ServoAnimator
             if (_redoStack.Count == 0) return;
             UndoEntry entry = _redoStack[^1];
             _redoStack.RemoveAt(_redoStack.Count - 1);
-            _undoStack.Add(new UndoEntry(Snapshot(), entry.Description, _audioOffset, SplineServosEnabled(), CapturePrimaryAudio(), _doc.UrdfBackgroundFile, CaptureGroupMetadata()));
+            _undoStack.Add(new UndoEntry(Snapshot(), entry.Description, _audioOffset, SplineServosEnabled(), CapturePrimaryAudio(), _doc.UrdfBackgroundFile, CaptureGroupMetadata(), _doc.UrdfRobotModelFile, _doc.UrdfSceneryModelFile, _doc.UrdfSequenceSetup?.ToJson() ?? ""));
             if (_undoStack.Count > UndoLimit) _undoStack.RemoveAt(0);
             _restoringHistory = true;
-            try { RestoreSnapshot(entry.Commands, audioOffset: entry.AudioOffset, splines: entry.Splines, primaryAudio: entry.PrimaryAudio, backgroundFile: entry.BackgroundFile, groups: entry.Groups); }
+            try { RestoreSnapshot(entry.Commands, audioOffset: entry.AudioOffset, splines: entry.Splines, primaryAudio: entry.PrimaryAudio, backgroundFile: entry.BackgroundFile, groups: entry.Groups, robotModelFile: entry.RobotModelFile, sceneryModelFile: entry.SceneryModelFile, sequenceSetup: entry.SequenceSetup); }
             finally { _restoringHistory = false; }
             CommandManager.InvalidateRequerySuggested();
             ShowStatus($"Redid: {entry.Description}");
@@ -4296,6 +4374,7 @@ namespace ServoAnimator
             _startupEditorLayout = layout;
             SetHardwarePanelCollapsed(layout?.HardwarePanelCollapsed ?? false);
             SetMovieTimelineCollapsed(layout?.MovieTimelineCollapsed ?? false);
+            SetSplineLegendVisible(layout?.SplineLegendVisible ?? false);
             if (layout == null)
             {
                 return;
@@ -4429,6 +4508,7 @@ namespace ServoAnimator
                 {
                     HardwarePanelCollapsed = _hardwarePanelCollapsed,
                     MovieTimelineCollapsed = _movieTimelineCollapsed,
+                    SplineLegendVisible = _splineLegendVisible,
                     WindowLeft = bounds.Left,
                     WindowTop = bounds.Top,
                     WindowWidth = Math.Max(MinWidth, bounds.Width),
@@ -4527,68 +4607,52 @@ namespace ServoAnimator
             }
         }
 
-        /// <summary>Automatically load URDFconfig.json from the current
-        /// Configuration folder.  If the file does not exist, the built-in
-        /// defaults remain active. Once Save Default is used in the URDF
-        /// Configuration window, this file is used on every later startup.</summary>
         private void TryAutoLoadUrdfConfig(bool showErrors = true)
         {
-            string path = Path.Combine(
-                _folders?.ConfigFolderOrDefault ?? AppContext.BaseDirectory,
-                "URDFconfig.json");
-            if (!File.Exists(path))
-            {
-                _urdfConfig.CopyFrom(UrdfConfiguration.CreateDefault());
-                ApplyUrdfConfigurationToViews();
-                return;
-            }
-
             try
             {
-                _urdfConfig.CopyFrom(UrdfConfiguration.Load(path));
+                _urdfConfig.CopyFrom(ConfigurationStore.LoadUrdf(ConfigRoot));
                 ApplyUrdfConfigurationToViews();
-                Debug.WriteLine($"[config] auto-loaded {path}");
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[config] could not load URDFconfig.json: {ex.Message}");
+                Debug.WriteLine($"[config] could not load URDF configuration: {ex.Message}");
                 if (showErrors)
-                    MessageBox.Show(this,
-                        "Could not load URDFconfig.json from the configuration folder:\n" + ex.Message,
-                        "URDF configuration", MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
+                    MessageBox.Show(this, "Could not load URDF configuration:\n" + ex.Message,
+                        "URDF configuration", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
-        /// <summary>Watch the selected Configuration folder so edits/saves to
-        /// URDFconfig.json outside the calibration window are reflected live.
-        /// Save Default also explicitly reloads, so both internal and external
-        /// saves converge on the exact file contents.</summary>
         private void ConfigureUrdfConfigWatcher()
         {
             _urdfConfigWatcher?.Dispose();
-            _urdfConfigWatcher = null;
+            _urdfModelConfigWatcher?.Dispose();
+            _urdfConfigWatcher = Watch(Path.Combine(ConfigRoot, "URDFconfig.json"));
+            _urdfModelConfigWatcher = Watch(ConfigurationStore.UrdfProfilePath(ConfigRoot));
 
-            string folder = _folders?.ConfigFolderOrDefault ?? AppContext.BaseDirectory;
-            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return;
-
-            _urdfConfigWatcher = new FileSystemWatcher(folder, "URDFconfig.json")
+            FileSystemWatcher Watch(string path)
             {
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite |
-                               NotifyFilters.Size | NotifyFilters.CreationTime,
-                EnableRaisingEvents = true,
-            };
-
-            void Changed(object sender, FileSystemEventArgs e) =>
-                Dispatcher.BeginInvoke(new Action(() =>
+                string directory = Path.GetDirectoryName(path);
+                if (!Directory.Exists(directory)) return null;
+                var watcher = new FileSystemWatcher(directory, Path.GetFileName(path))
                 {
-                    _urdfConfigReloadTimer.Stop();
-                    _urdfConfigReloadTimer.Start();
-                }));
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite |
+                                   NotifyFilters.Size | NotifyFilters.CreationTime
+                };
+                void Changed(object sender, FileSystemEventArgs e) =>
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        _urdfConfigReloadTimer.Stop();
+                        _urdfConfigReloadTimer.Start();
+                    }));
 
-            _urdfConfigWatcher.Changed += Changed;
-            _urdfConfigWatcher.Created += Changed;
-            _urdfConfigWatcher.Renamed += (sender, e) => Changed(sender, e);
+                watcher.Changed += Changed;
+                watcher.Created += Changed;
+                watcher.Deleted += Changed;
+                watcher.Renamed += (sender, e) => Changed(sender, e);
+                watcher.EnableRaisingEvents = true;
+                return watcher;
+            }
         }
 
         private void FileExit_Click(object sender, RoutedEventArgs e) => Close();
@@ -4605,6 +4669,9 @@ namespace ServoAnimator
                 Owner = this,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
             };
+            _head.HeadView.StartupModelResolver = ResolveStartupModelAsync;
+            _head.HeadView.StartupRobotLoaded += RefreshStartupRobot;
+            _head.HeadView.StartupPreviewReady += RefreshStartupScene;
             _head.HeadView.CollisionWarningEnabledChanged += HeadView_CollisionWarningEnabledChanged;
             _head.HeadView.PoseModeChanged += HeadView_PoseModeChanged;
             _head.HeadView.PoseRgbCommandChanged += HeadView_PoseRgbCommandChanged;
@@ -4889,6 +4956,9 @@ namespace ServoAnimator
             var sb = new StringBuilder();
             sb.AppendLine(_doc?.Description ?? "");
             sb.AppendLine(_doc?.UrdfBackgroundFile ?? "");
+            sb.AppendLine(_doc?.UrdfRobotModelFile ?? "");
+            sb.AppendLine(_doc?.UrdfSceneryModelFile ?? "");
+            sb.AppendLine(_doc?.UrdfSequenceSetup?.ToJson() ?? "");
             sb.AppendLine(JsonSerializer.Serialize((_doc?.CommandGroupNames ?? new()).OrderBy(p => p.Key)));
             sb.AppendLine(JsonSerializer.Serialize((_doc?.CommandGroupTimelines ?? new()).OrderBy(id => id)));
             sb.AppendLine(_audioPath ?? "");
@@ -6890,6 +6960,7 @@ namespace ServoAnimator
 
         public ServoNames Servo { get; set; }
         public string Name { get; set; }
+        public string Section => TimelineLanes.For(Servo) switch { 1 => "Body", 2 => "URDF", _ => "Head" };
         public System.Windows.Media.Brush Brush { get; set; }
 
         public bool Visible

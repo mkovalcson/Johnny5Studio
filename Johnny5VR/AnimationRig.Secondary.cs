@@ -34,8 +34,7 @@ internal sealed partial class AnimationRig
             {
                 string name=$"body_caster_wheel_{side}_link";
                 if(!rest.TryGetValue(name,out var wheel))continue;
-                var cylinder=model.Elements("link").First(l=>(string?)l.Attribute("name")==name).Element("visual")?.Element("geometry")?.Element("cylinder");
-                double radius=cylinder==null ? .075 : UrdfReader.Number(cylinder,"radius");
+                double radius=ServoAnimator.TipToeGeometry.ReadCasterWheelRadius(model,name);
                 casterWheels[side]=(wheel.Translation,Math.Max(.001,radius));
             }
         }

@@ -56,12 +56,16 @@ public sealed partial class RobotHeadView
             // A gang without a command must not close every hand on every frame.
             // Apply defaults first, then commands in time order so a later single
             // joint command can refine a previously ganged hand pose.
+            // A row being edited right now wins over everything: its Offset is
+            // still its previous command's time. A paired arm gang (Elbow etc.)
+            // wins an exact-time tie with its own members, so both sides match;
+            // a hand gang still lets a same-time finger command refine it.
             var resolved = new Dictionary<ServoNames, (ServoNames Servo, double Value)>();
             foreach (var row in rows.Where(r => !(BodyControlCatalog.IsGang(r.Servo) || BodyControlCatalog.IsLegacyShoulder(r.Servo))
-                    || r.Offset.HasValue || manualOverrides?.Contains(r.Servo) == true)
-                .OrderBy(r => manualOverrides?.Contains(r.Servo) == true ? 1 : 0)
+                    || r.Offset.HasValue || r.IsEditing || manualOverrides?.Contains(r.Servo) == true)
+                .OrderBy(r => r.IsEditing ? 2 : manualOverrides?.Contains(r.Servo) == true ? 1 : 0)
                 .ThenBy(r => r.Offset ?? double.NegativeInfinity)
-                .ThenBy(r => BodyControlCatalog.IsGang(r.Servo) ? 0 : 1))
+                .ThenBy(r => BodyControlCatalog.IsHandGang(r.Servo) ? 0 : BodyControlCatalog.IsPairedGang(r.Servo) ? 2 : 1))
             {
                 if(PairedBodyControls.Find(row.Servo) is {} pair)
                     foreach(var member in PairedBodyControls.Resolve(pair,_urdfConfiguration,row.Value))resolved[member.Servo]=member;

@@ -90,7 +90,7 @@ public static class ConfigurationPaths
     }
     private static readonly HashSet<string> PathFields = new(StringComparer.OrdinalIgnoreCase)
     {
-        "ModelFile", "RobotModelFile", "SelectedFile", "SceneFile", "UrdfBackgroundFile", "BackgroundImage", "Image", "ImageFile", "Sound", "Path",
+        "ModelFile", "RobotModelFile", "SelectedFile", "SceneFile", "UrdfBackgroundFile", "UrdfRobotModelFile", "UrdfSceneryModelFile", "BackgroundImage", "Image", "ImageFile", "Sound", "Path",
         "AudioFilePath", "FilePath", "SequencePath", "MoviePath", "LastActivePath", "LastSequenceFolder", "Folder", "ProjectFolder", "ActiveSceneFile", "Sequence"
     };
     public static string Serialize<T>(T value, string root, JsonSerializerOptions options)

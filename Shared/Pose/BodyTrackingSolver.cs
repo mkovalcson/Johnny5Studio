@@ -1,7 +1,11 @@
 using System.Numerics;
 namespace ServoAnimator;
 
-public sealed record TrackedArm(Vector3 Shoulder,Vector3 Elbow,Vector3 Hand,float ElbowDegrees,float WristPitchDegrees,float WristRollDegrees,bool Pointing=false);
+public sealed record TrackedArm(Vector3 Shoulder,Vector3 Elbow,Vector3 Hand,float ElbowDegrees,float WristPitchDegrees,float WristRollDegrees,bool Pointing=false,bool Fist=false)
+{
+    /// <summary>A point or a fist holds the wrist straight (pitch); its roll keeps following the controller.</summary>
+    public bool StraightWrist=>Pointing||Fist;
+}
 public sealed record BodyTrackingResult(Dictionary<string,float> Targets,TrackedArm Left,TrackedArm Right,float Crouch,float Lean,float YawDegrees,float Travel,string Confidence);
 public sealed class BodyTrackingSolver
 {
@@ -15,14 +19,27 @@ public sealed class BodyTrackingSolver
     public const float PointStartIndexCurl=.3f,PointStartClosedCurl=.6f,PointReleaseCurl=.6f;
     // Current full-body URDF: align upper-arm -> forearm -> hand axes.
     // Joint zero is the CAD rest pose, not mechanical straightness.
-    public const float PointElbowRadians=-.75903717f,PointWristPitchRadians=-.7628464f;
-    private bool leftPointing,rightPointing;
+    public const float PointElbowRadians=-.75903717f;
+    // Wrist pitch 0 is straight: the hand runs on along the forearm (checked on every bundled model).
+    // A point or a fist holds it there; wrist roll still follows the controller.
+    public const float StraightWristPitchRadians=0f;
+    // A fist starts when the thumb and both fingers are curled at least FistStartCurl, and ends when any opens past FistReleaseCurl.
+    public const float FistStartCurl=.75f,FistReleaseCurl=.6f;
+    private bool leftPointing,rightPointing,leftFist,rightFist;
     public bool MirrorFacing {get;set;}
     public BodyTrackingSolver(BodyTrackingCalibration profile){if(!profile.Valid())throw new ArgumentException("Invalid body calibration.");this.profile=profile;}
     public void Recenter(BodyTrackingFrame sample,float x,float y,float heading)
     {
         lastHead=standingAnchor=sample.Head.Translation;referenceYaw=bodyYaw=BodyTrackingFrame.Yaw(sample.Head);initialHeight=sample.Head.Translation.Y;
-        rootX=x;rootY=y;rootHeading=heading;lastLean=0;leftPointing=rightPointing=false;
+        rootX=x;rootY=y;rootHeading=heading;lastLean=0;leftPointing=rightPointing=false;leftFist=rightFist=false;
+    }
+    // Updates one hand's fist state from its calibrated curls; NaN means not measured.
+    public static bool UpdateFist(bool fist,float thumb,float upper,float lower)
+    {
+        if(!float.IsFinite(upper)||!float.IsFinite(lower))return false;
+        bool thumbKnown=float.IsFinite(thumb);
+        if(fist)return upper>=FistReleaseCurl&&lower>=FistReleaseCurl&&(!thumbKnown||thumb>=FistReleaseCurl);
+        return upper>=FistStartCurl&&lower>=FistStartCurl&&(!thumbKnown||thumb>=FistStartCurl);
     }
     // Updates one hand's point state from its calibrated curls; NaN means not measured.
     public void Drive(float forward,float turn,float seconds)
@@ -163,7 +180,7 @@ public sealed class BodyTrackingSolver
             Member("WristRoll",Fraction(roll,left?profile.LeftRoll:profile.RightRoll)*MathF.PI);
             var fingers=left?sample.LeftFingers:sample.RightFingers;
             var open=left?profile.LeftOpen:profile.RightOpen;var closed=left?profile.LeftClosed:profile.RightClosed;
-            bool pointing=false;
+            bool pointing=false,fist=false;
             if(fingers?.Length==5&&open.Length==5&&closed.Length==5)
             {
                 float Curl(int index)=>Math.Abs(closed[index]-open[index])>.1f?Math.Clamp((fingers[index]-open[index])/(closed[index]-open[index]),0,1):float.NaN;
@@ -171,6 +188,9 @@ public sealed class BodyTrackingSolver
                 float thumb=Curl(0),upperFinger=Curl(1),lowerFinger=Curl(2);
                 pointing=UpdatePointing(left?leftPointing:rightPointing,thumb,upperFinger,lowerFinger);
                 if(left)leftPointing=pointing;else rightPointing=pointing;
+                fist=!pointing&&UpdateFist(left?leftFist:rightFist,thumb,upperFinger,lowerFinger);
+                if(left)leftFist=fist;else rightFist=fist;
+                if(fist)Member("WristPitch",StraightWristPitchRadians);
                 if(pointing){thumb=1;lowerFinger=1;}
                 if(float.IsFinite(thumb)){Member("ThumbCurl",-.3f+thumb*((float)HandClosingLimits.ThumbMaximum+.3f));Member("ThumbTipCurl",-.3f+thumb*((float)HandClosingLimits.ThumbTipMaximum+.3f));}
                 void Finger(string finger,float value)
@@ -183,9 +203,9 @@ public sealed class BodyTrackingSolver
                 }
                 if(pointing)
                 {
-                    // Pointing aligns the hand only. Elbow and arm twist keep following
+                    // Pointing straightens the wrist only: roll, elbow and arm twist keep following
                     // the tracked arm, including the normal mechanical elbow offset.
-                    Member("WristPitch",PointWristPitchRadians);Member("WristRoll",0);
+                    Member("WristPitch",StraightWristPitchRadians);
                     // Pointing finger: spread axle centred and every joint straight.
                     targets["B_FingerSpreadUpper"+side]=0;targets["B_FingerCurlUpper"+side]=0;
                     targets["B_FingerTipCurlUpper"+side]=0;targets["B_FingerEndCurlUpper"+side]=0;
@@ -193,8 +213,8 @@ public sealed class BodyTrackingSolver
                 else Finger("Upper",upperFinger);
                 Finger("Lower",lowerFinger);
             }
-            else if(left)leftPointing=false;else rightPointing=false;
-            return new(shoulder,elbow.Elbow,hand,elbow.Bend*180/MathF.PI,pitch*180/MathF.PI,roll*180/MathF.PI,pointing);
+            else if(left)leftPointing=leftFist=false;else rightPointing=rightFist=false;
+            return new(shoulder,elbow.Elbow,hand,elbow.Bend*180/MathF.PI,pitch*180/MathF.PI,roll*180/MathF.PI,pointing,fist);
         }
         var l=Arm(true);var r=Arm(false);
         float yawDelta=BodyTrackingFrame.Wrap(bodyYaw-previousYaw);

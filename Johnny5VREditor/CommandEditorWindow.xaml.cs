@@ -50,6 +50,8 @@ namespace ServoAnimator
         private readonly Action<ServoSpeed, ServoNames, RobotControls> _configureChildSpeedNow;
         private readonly ObservableCollection<CommandVM> _items = new();
         private readonly string _libraryCommandsFolder;
+        private readonly string _configRoot;
+        private readonly string _groupScope;
 
         public CommandEditorWindow(AnimationDocument doc, double time,
                                    Action<ServoSpeed, ServoNames, int> moveServoNow,
@@ -58,22 +60,28 @@ namespace ServoAnimator
                                    Action<ServoSpeed, ServoNames> configureGangSpeedNow,
                                    Action<ServoSpeed, ServoNames, RobotControls> configureChildSpeedNow,
                                    string libraryCommandsFolder,
+                                   string configRoot,
                                    IEnumerable<ServoNames> splineServos,
                                    Func<List<ServoCommand>, IReadOnlyDictionary<ServoNames, bool>, bool> commitCommands,
-                                   ServoCommand focusCommand = null)
+                                   ServoCommand focusCommand = null, string groupScope = null)
         {
             InitializeComponent();
             HelpSystem.EnableContextHelp(this, "commands");
             HelpSystem.SetTopic(CmdList, "commands");
             _sourceDoc = doc;
-            _session = new CommandEditSession(doc.Commands, time);
+            _groupScope = groupScope;
+            _session = new CommandEditSession(groupScope == null ? doc.Commands : doc.Commands.Where(c => c.GroupId == groupScope), time);
             _doc = new AnimationDocument { Commands = _session.Commands };
             _commitCommands = commitCommands;
             _splineDraft = new CommandSplineDraft(splineServos);
             // A new command is configured as a draft before comparing its final
             // target and value with existing timeline commands.
             if (focusCommand != null && !doc.Commands.Contains(focusCommand))
-                _doc.Commands.Add(focusCommand.Clone());
+            {
+                var draft = focusCommand.Clone();
+                if (groupScope != null) draft.GroupId = groupScope;
+                _doc.Commands.Add(draft);
+            }
             _timeKey = ServoCommand.TimeKey(time);
             _moveServoNow = moveServoNow;
             _moveServoNowText = moveServoNowText;
@@ -81,6 +89,7 @@ namespace ServoAnimator
             _configureGangSpeedNow = configureGangSpeedNow;
             _configureChildSpeedNow = configureChildSpeedNow;
             _libraryCommandsFolder = libraryCommandsFolder ?? "";
+            _configRoot = configRoot;
 
             Title = $"Edit Commands @ {_timeKey:F3} s";
 
@@ -101,6 +110,10 @@ namespace ServoAnimator
                 {
                     foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.LoadBackdrop))
                         BackdropCommand.Read(command.TextValue).Validate(FolderSettings.Load()?.ConfigFolderOrDefault ?? AppContext.BaseDirectory);
+                    foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.URDFProp))
+                        UrdfPropCommand.Read(command.TextValue).Validate(_configRoot);
+                    foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.URDFBackground))
+                        BackdropCommand.ReadBackground(command.TextValue).Validate(_configRoot);
                     foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.FallApart))
                         FallApartCommand.Read(command.TextValue);
                     foreach (var command in _doc.Commands.Where(c => c.Servo == ServoNames.TvFront)) TvFrontCommand.Read(command.TextValue);
@@ -133,6 +146,7 @@ namespace ServoAnimator
             var cmd = new ServoCommand
             {
                 OffsetSeconds = _timeKey,
+                GroupId = _groupScope ?? "",
                 Servo = previous?.Servo ?? CommandVM.ServoPickOptions[0].Servo,
                 Control = previous?.Control,
                 NumericValue = 0,
@@ -264,6 +278,46 @@ namespace ServoAnimator
         {
             if ((sender as FrameworkElement)?.DataContext is not CommandVM vm) return;
 
+            if (vm.Command.Servo == ServoNames.URDFProp)
+            {
+                try
+                {
+                    var owner = Owner as MainWindow;
+                    var dialog = new UrdfPropEditorWindow(UrdfPropCommand.Read(vm.TextValue), _configRoot,
+                        owner?.PropPreviewSource, _session.Merge(_sourceDoc.Commands), vm.Command.OffsetSeconds, _sourceDoc.SplineServos) { Owner = this };
+                    if (dialog.ShowDialog() == true)
+                    {
+                        vm.TextValue = dialog.Result.ToJson();
+                        foreach (var finger in dialog.GripValues)
+                        {
+                            var existing = _items.FirstOrDefault(i => i.Command.Servo == finger.Key && i.Command.Control == null && i.Command.OffsetSeconds == vm.Command.OffsetSeconds);
+                            if (existing != null) existing.Command.NumericValue = (int)Math.Round(finger.Value);
+                            else
+                            {
+                                var command = new ServoCommand { Servo = finger.Key, NumericValue = (int)Math.Round(finger.Value), OffsetSeconds = vm.Command.OffsetSeconds, GroupId = vm.Command.GroupId, Speed = ServoSpeed.NoChange, Reason = "Prop grip" };
+                                _doc.Commands.Add(command); _items.Add(new CommandVM(command, _moveServoNow, _moveServoNowText, _moveChildNow, _configureGangSpeedNow, _configureChildSpeedNow, _splineDraft));
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, "URDF Prop"); }
+                return;
+            }
+
+            if (vm.Command.Servo == ServoNames.URDFBackground)
+            {
+                try
+                {
+                    var preset = BackdropCommand.ReadBackground(vm.TextValue);
+                    var dialog = new BackdropEditorWindow(preset, _configRoot, backgroundOnly: true, source: (Owner as MainWindow)?.PropPreviewSource)
+                    { Owner = this, Title = "Change Background" };
+                    if (dialog.ShowDialog() == true)
+                        vm.TextValue = BackdropCommand.ReadBackground(dialog.Result.ToJson()).ToJson();
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, "URDF Background"); }
+                return;
+            }
+
             if (vm.Command.Servo == ServoNames.LoadBackdrop)
             {
                 try
@@ -273,7 +327,7 @@ namespace ServoAnimator
                     try { selected = BackdropCommand.Read(vm.TextValue).SceneFile; } catch { /* The picker can repair an invalid old value. */ }
                     var dialog = new Microsoft.Win32.OpenFileDialog
                     {
-                        Title = "Load Scene — select a saved scene",
+                        Title = "Apply Scene Preset — choose a saved preset",
                         Filter = "Saved scene (*.json)|*.json",
                         InitialDirectory = System.IO.Directory.Exists(BackgroundLibrary.Folder(root, scenes: true))
                             ? BackgroundLibrary.Folder(root, scenes: true) : root,
@@ -282,7 +336,9 @@ namespace ServoAnimator
                     if (dialog.ShowDialog(this) == true)
                     {
                         var scene = SavedSceneCommand.Read(root, dialog.FileName);
-                        vm.TextValue = new BackdropCommand { SceneFile = scene.FileName }.ToJson();
+                        var current=BackdropCommand.Read(vm.TextValue);
+                        var scope=new SceneApplyOptionsWindow(scene.Name,current.Apply) {Owner=this};
+                        if(scope.ShowDialog()==true) vm.TextValue = new BackdropCommand { SceneFile = scene.FileName,Apply=scope.Result }.ToJson();
                     }
                 }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, "Load Scene"); }
@@ -309,16 +365,38 @@ namespace ServoAnimator
 
             if (vm.Command.Servo == ServoNames.TvShow)
             {
-                try
+                TvShowCommand current;
+                try { current = TvShowCommand.Read(vm.TextValue); } catch { current = new TvShowCommand(); }
+                var form = new CommandSettingsWindow("TV Show",
+                    "Choose what to show on the backdrop TV. Leave the media path empty to blank the screen.") { Owner = this };
+                var extensions = string.Join(";", TvShowCommand.ImageExtensions.Concat(TvShowCommand.VideoExtensions).Select(ext => "*" + ext));
+                var media = form.AddFile("Image or video", current.Path, "Images and videos|" + extensions + "|All files|*.*",
+                    "Outside files are copied to Config/TvMedia when you apply.", _configRoot);
+                var fit = form.AddChoice("Fit", new[] { "Contain (show whole image)", "Cover (fill and crop)", "Stretch (fill to fit)" },
+                    (int)current.Fit, "How the media fits the TV screen");
+                var start = form.AddNumber("Video start (seconds)", current.StartSeconds, 0, double.PositiveInfinity,
+                    "Start this far into the video");
+                var duration = form.AddNumber("Video length (seconds)", current.DurationSeconds, 0, double.PositiveInfinity,
+                    "0 uses the full video. At the limit the TV holds the last frame.");
+                var loop = form.AddCheck("Loop video", current.Loop, "Restart the video when it reaches the end, within the playback length");
+                var volume = form.AddNumber("Video volume", current.Volume, 0, 100, "Volume in percent. 0 mutes the video");
+                form.Apply = () =>
                 {
-                    var settings = TvShowCommand.Read(vm.TextValue);
-                    var extensions = string.Join(";", TvShowCommand.ImageExtensions.Concat(TvShowCommand.VideoExtensions).Select(e => "*" + e));
-                    var dialog = new Microsoft.Win32.OpenFileDialog { Title = "TV Show image or video", Filter = "Images and videos|" + extensions + "|All files|*.*" };
-                    if (dialog.ShowDialog(this) != true) return;
-                    settings.Path = TvShowCommand.Import(FolderSettings.Load()?.ConfigFolderOrDefault ?? AppContext.BaseDirectory, dialog.FileName);
-                    vm.TextValue = settings.ToJson();
-                }
-                catch (Exception ex) { MessageBox.Show(this, ex.Message, "TV Show"); }
+                    var settings = new TvShowCommand
+                    {
+                        Path = media(),
+                        Fit = (TvFit)fit(),
+                        StartSeconds = start(),
+                        DurationSeconds = duration(),
+                        Loop = loop(),
+                        Volume = volume(),
+                    };
+                    settings.Validate();
+                    if (!settings.IsBlank)
+                        settings.Path = TvShowCommand.Import(_configRoot, ConfigPathService.Resolve(_configRoot, settings.Path));
+                    return settings.ToJson();
+                };
+                if (form.ShowDialog() == true) vm.TextValue = form.Result;
                 return;
             }
             if (vm.Command.Servo == ServoNames.HideLaser)
@@ -413,7 +491,7 @@ namespace ServoAnimator
                 var fill = form.AddNumber("Screen fill", current.Fill, .2, 1,
                     "How much of the view the screen fills in its limiting direction: 0.85 leaves a small border, 1 fills edge to edge");
                 var screen = form.AddText("Screen link", current.Screen,
-                    "Backdrop URDF link whose box is the screen. The Matrix Construct backdrop's TV is " + TvFrontCommand.DefaultScreen + ".");
+                    "URDF link whose box is the screen: in the backdrop, or on a placed prop. The Matrix Construct backdrop's TV is " + TvFrontCommand.DefaultScreen + "; the Mobile Whiteboard prop's board is whiteboard_screen_link.");
                 form.Apply = () =>
                 {
                     var settings = new TvFrontCommand { Seconds = seconds(), Fill = fill(), Screen = string.IsNullOrWhiteSpace(screen()) ? TvFrontCommand.DefaultScreen : screen() };
@@ -426,7 +504,7 @@ namespace ServoAnimator
             {
                 BeamCommand current;
                 try { current = BeamCommand.Read(vm.TextValue); } catch { current = new BeamCommand(); }
-                string root = FolderSettings.Load()?.ConfigFolderOrDefault ?? AppContext.BaseDirectory;
+                string root = _configRoot;
                 var form = new CommandSettingsWindow("URDF Beam",
                     "TNG-style transporter effect. The robot is invisible before a Beam In (and visible when the sequence has no beam commands); after a Beam Out it stays invisible until the next Beam In.", blackTheme: true) { Owner = this };
                 var direction = form.AddChoice("Direction", new[] { "Beam in (materialize)", "Beam out (dematerialize)" }, current.Direction == BeamDirection.Out ? 1 : 0,
@@ -435,10 +513,10 @@ namespace ServoAnimator
                 var particles = form.AddCheck("Particles", current.Particles, "Particles fall from the top of the URDF view when beaming in, and rise to it when beaming out");
                 bool isFile = !current.Sound.Equals(BeamCommand.DefaultSound, StringComparison.OrdinalIgnoreCase) && !current.Sound.Equals(BeamCommand.NoSound, StringComparison.OrdinalIgnoreCase);
                 var soundChoice = form.AddChoice("Sound", new[] { "Synthesized transporter sound", "No sound", "Audio file below" },
-                    isFile ? 2 : current.Sound.Equals(BeamCommand.NoSound, StringComparison.OrdinalIgnoreCase) ? 1 : 0, "Plays from the start of the beam");
+                    isFile ? 2 : current.Sound.Equals(BeamCommand.NoSound, StringComparison.OrdinalIgnoreCase) ? 1 : 0, "Plays from the start of the beam", out var selectSound);
                 var soundFile = form.AddFile("Audio file", isFile ? current.Sound : "", "Audio|*.wav;*.mp3;*.wma;*.m4a;*.aiff|All files|*.*",
-                    "Used when Sound is \"Audio file below\". Files outside Configuration are referenced where they are.");
-                var volume = form.AddNumber("Volume", current.Volume, 0, 100, "Sound volume in percent");
+                    "Outside files are copied to Config/Library/Audio when you apply.", root, () => selectSound(2));
+                var volume = form.AddNumber("Volume", current.Volume, 0, 100, "Sound volume in percent. 0 mutes the sound");
                 var rgb = form.AddCheck("RGB sparkle", current.Rgb, "Also sparkle the physical robot's eye and vent rings (needs the BEAM effect in the Arduino sketch)");
                 form.Apply = () =>
                 {
@@ -446,9 +524,7 @@ namespace ServoAnimator
                     if (soundChoice() == 2)
                     {
                         if (string.IsNullOrWhiteSpace(sound)) throw new InvalidOperationException("Choose an audio file, or pick another Sound option.");
-                        string full = System.IO.Path.IsPathRooted(sound) ? sound : System.IO.Path.Combine(root, sound);
-                        if (!System.IO.File.Exists(full)) throw new InvalidOperationException("Audio file not found: " + full);
-                        sound = ConfigPathService.IsWithin(root, full) ? System.IO.Path.GetRelativePath(root, full) : full;
+                        sound = BeamCommand.ImportSound(root, sound);
                     }
                     var settings = new BeamCommand { Direction = direction() == 1 ? BeamDirection.Out : BeamDirection.In, Seconds = seconds(),
                         Particles = particles(), Sound = sound, Volume = volume(), Rgb = rgb() };
@@ -574,6 +650,8 @@ namespace ServoAnimator
             Add(ServoNames.URDFZoom, false);
             foreach (var camera in Enum.GetValues<ServoNames>().Where(UrdfCameraCommands.IsCamera)) Add(camera, false);
             Add(ServoNames.LoadBackdrop, false);
+            Add(ServoNames.URDFBackground, false);
+            Add(ServoNames.URDFProp, false);
             Add(ServoNames.FallApart, false);
             Add(ServoNames.TvFront, false);
             Add(ServoNames.TvShow, false);
@@ -643,7 +721,7 @@ namespace ServoAnimator
         public bool IsTrackForward => Command.Servo == ServoNames.TrackForward;
         public string ValueToolTip => Command.Servo == ServoNames.URDFSpin ? "Cumulative degrees: 720 is two positive turns; -720 is two negative turns. Spline between values for continuous motion." : Command.Servo == ServoNames.TrackForward ? "Speed in cm/s: positive forward, negative reverse, zero stops. URDF stage only." : "Command value in native control units";
         public bool IsTextServo => Command.IsTextServo;
-        public string BuilderLabel => Command.Servo == ServoNames.LoadBackdrop ? "Choose Scene…" : "Build…";
+        public string BuilderLabel => Command.Servo == ServoNames.URDFProp ? "Props…" : Command.Servo == ServoNames.LoadBackdrop ? "Choose Scene…" : Command.Servo == ServoNames.URDFBackground ? "Background…" : "Build…";
 
         public bool SupportsSpeed =>
             !Command.IsTextServo &&

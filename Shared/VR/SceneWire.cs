@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System.Numerics;
 using System.IO;
 using System.IO.Compression;
@@ -35,7 +35,7 @@ public sealed record VrEditorMetrics(double UiWaitMs=0,double MotionMs=0,double 
 
 public static class SceneWire
 {
-    public const int Version=11,MaxPacket=512*1024*1024;
+    public const int Version=12,MaxPacket=512*1024*1024;
     public static byte[] Encode(VrFrame frame,ISet<long> knownMeshes,ISet<long> knownTextures)
     {
         using var memory=new MemoryStream();

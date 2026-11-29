@@ -7,6 +7,13 @@ internal static class Program
     {
         try
         {
+            if(args.Length==2&&args[0]=="--buffered-recording-check"){BufferedRecordingChecks.Run(args[1]);return 0;}
+            if(args.Contains("--effect-audio-check")){EffectAudioChecks.Run();return 0;}
+            if(args.Length==3&&args[0]=="--function-visual-check"){ApplicationConfiguration.Initialize();FunctionVisualChecks.Run(args[1],args[2]);return 0;}
+            if(args.Contains("--playback-visual-check")){ApplicationConfiguration.Initialize();PlaybackVisualChecks.Run(args.SkipWhile(a=>a!="--out").Skip(1).FirstOrDefault());return 0;}
+            if(args.Length==4&&args[0]=="--prop-sequence-preview"){VrTimelinePropChecks.PreviewSequence(args[1],args[2],args[3]);return 0;}
+            if(args.Contains("--timeline-prop-check")){int output=Array.IndexOf(args,"--out");VrTimelinePropChecks.Run(output>=0&&output+1<args.Length?args[output+1]:null);return 0;}
+            if(args.Contains("--sequence-scene-check")){VrSequenceSceneChecks.Run();return 0;}
             if(args.Contains("--arcade-preview")){ApplicationConfiguration.Initialize();ArcadeChecks.PreviewRobot();return 0;}
             if(args.Contains("--arcade-combat-check")){ApplicationConfiguration.Initialize();ArcadeCombatChecks.Run();return 0;}
             if(args.Contains("--arcade-check")){ApplicationConfiguration.Initialize();ArcadeChecks.Run();return 0;}
@@ -30,6 +37,7 @@ internal static class Program
             var settings=ViewerSettings.Load();
             int configIndex=Array.IndexOf(args,"--config");if(configIndex>=0&&configIndex+1<args.Length)settings.ConfigFolder=Path.GetFullPath(args[configIndex+1]);
             if(args.Contains("--check")){Diagnostics.Check(settings);return 0;}
+            if(args.Contains("--tv-check")){ApplicationConfiguration.Initialize();TvChecks.Run(settings);return 0;}
             int replayIndex=Array.IndexOf(args,"--replay-tracking");
             if(replayIndex>=0)
             {
@@ -50,8 +58,9 @@ internal static class Program
         catch(Exception ex)
         {
             Diagnostics.Log(ex);
-            if(!args.Contains("--urdf-prop-check")&&!args.Contains("--vr-rehearsal-check")&&!args.Contains("--follow-neutral-check")&&!args.Contains("--arcade-combat-check")&&!args.Contains("--arcade-preview")&&!args.Contains("--arcade-check")&&!args.Contains("--follow-speed-check")&&!args.Contains("--clean-output-check")&&!args.Contains("--follow-controls-check")&&!args.Contains("--pose-preview")&&!args.Contains("--layout-check")&&!args.Contains("--check")&&!args.Contains("--smoke")&&!args.Contains("--editor-smoke")&&!args.Contains("--effects-smoke"))MessageBox.Show(ex.Message,"J5 Studio VR Player");
+            if(!args.Contains("--buffered-recording-check")&&!args.Contains("--effect-audio-check")&&!args.Contains("--function-visual-check")&&!args.Contains("--playback-visual-check")&&!args.Contains("--prop-sequence-preview")&&!args.Contains("--timeline-prop-check")&&!args.Contains("--sequence-scene-check")&&!args.Contains("--urdf-prop-check")&&!args.Contains("--vr-rehearsal-check")&&!args.Contains("--follow-neutral-check")&&!args.Contains("--arcade-combat-check")&&!args.Contains("--arcade-preview")&&!args.Contains("--arcade-check")&&!args.Contains("--follow-speed-check")&&!args.Contains("--clean-output-check")&&!args.Contains("--follow-controls-check")&&!args.Contains("--pose-preview")&&!args.Contains("--layout-check")&&!args.Contains("--check")&&!args.Contains("--tv-check")&&!args.Contains("--smoke")&&!args.Contains("--editor-smoke")&&!args.Contains("--effects-smoke"))MessageBox.Show(ex.Message,"J5 Studio VR Player");
             Console.Error.WriteLine(ex);return 1;
         }
     }
 }
+

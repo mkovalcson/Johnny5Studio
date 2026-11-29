@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 
 namespace Johnny5VR;
 
@@ -9,8 +9,18 @@ internal sealed class ViewerSettings
     public string Backdrop { get; set; } = "Models/Scenery/MatrixConstruct/MatrixConstruct_backdrop.urdf";
     [System.Text.Json.Serialization.JsonIgnore]
     internal ServoAnimator.UrdfStageSettings? PlaybackStage { get; set; }
-    public float Scale { get; set; } = 1;
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool AuthoredPropPlacement { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public float Scale { get => 1; set { } }
+    [System.Text.Json.Serialization.JsonIgnore]
     public float RobotHeightMetres { get; set; } = 1.8288f;
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal Johnny5.VrBridge.BufferedFollowProfile? BufferedProfile {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal ServoAnimator.UrdfPresentationSettings? PlaybackEnvironment {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal double EnvironmentTime {get;set;}
     public bool ControllerLocomotion { get; set; } = true;
     public bool UseSteamVrBindings { get; set; }
     public bool UseSavedPlaybackScene { get; set; } = true;
@@ -54,10 +64,10 @@ internal sealed class ViewerSettings
         if(!Path.IsPathRooted(settings.ConfigFolder))settings.ConfigFolder=Path.GetFullPath(Path.Combine(Home,settings.ConfigFolder));
         if(!Enum.IsDefined(settings.ControllerConfirmation))settings.ControllerConfirmation=FeedbackConfirmation.Sounds;
         settings.ControllerFeedbackVolume=Math.Clamp(float.IsFinite(settings.ControllerFeedbackVolume)?settings.ControllerFeedbackVolume:.4f,0,1);
-        settings.Scale=Math.Clamp(float.IsFinite(settings.Scale)?settings.Scale:1,.1f,3);
+        // Legacy size overrides are ignored: all URDF dimensions remain in metres.
         settings.CleanOutputWidth=Math.Clamp(settings.CleanOutputWidth,320,7680);settings.CleanOutputHeight=Math.Clamp(settings.CleanOutputHeight,180,4320);
         settings.MenuWidth=Math.Clamp(settings.MenuWidth,280,800);
-        settings.RobotHeightMetres=Math.Clamp(float.IsFinite(settings.RobotHeightMetres)?settings.RobotHeightMetres:1.8288f,.9144f,2.7432f);
+
         settings.MoveSpeed=Math.Clamp(float.IsFinite(settings.MoveSpeed)?settings.MoveSpeed:1.2f,.2f,3);
         settings.SnapTurnDegrees=Math.Clamp(float.IsFinite(settings.SnapTurnDegrees)?settings.SnapTurnDegrees:30,15,90);
         settings.Distance=Math.Clamp(float.IsFinite(settings.Distance)?settings.Distance:2.5f,.5f,15);

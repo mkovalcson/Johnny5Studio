@@ -28,6 +28,7 @@ internal sealed class EditorVrPanel:IDisposable
     internal bool Locked=>layout.Locked;
     internal bool IsDragging=>layout.Drag!=PanelTarget.None;
     internal void Hide(){if(visible)Toggle();}
+    internal void Show(){if(!visible)Toggle();}
     internal Matrix4x4 World=>layout.World;
     internal float Width=>layout.Width;
     internal (Vector3 Start,Vector3 End)? Pointer {get;private set;}

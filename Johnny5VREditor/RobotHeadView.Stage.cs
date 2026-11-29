@@ -15,6 +15,7 @@ public sealed partial class RobotHeadView
     private UrdfStageSettings _stage;
     private string _preparedPropKey, _stagePropKey;
     private Model3DGroup _preparedProps, _stageProps;
+    private string _stagePropRoot;
     private static string PropKey(string root,UrdfStageSettings stage)
         =>root+"|"+System.Text.Json.JsonSerializer.Serialize(stage.Props??new());
     private void PrepareStageProps(UrdfStageSettings stage,string root)
@@ -93,7 +94,7 @@ public sealed partial class RobotHeadView
         if (propKey != _stagePropKey)
         {
             if (_stageProps != null) _stageModel.Children.Remove(_stageProps);
-            _stageProps=_preparedProps;_stagePropKey=propKey;
+            _stageProps=_preparedProps;_stagePropKey=propKey;_stagePropRoot=root;
             _preparedProps=null;_preparedPropKey=null;
         }
         if (_stageProps != null)
@@ -152,7 +153,7 @@ public sealed partial class RobotHeadView
     private void UpdateStageTransforms()
     {
         if (_stage == null || _stageModel == null) return;
-        if(VrEditorMode.Active){_stageModel.Transform=new TranslateTransform3D(0,0,_vrRestBounds.Z-_stageFloor);UpdateModelPresentationTransform();return;}
+        if(VrEditorMode.Active){_stageModel.Transform=new TranslateTransform3D(0,0,_stageRobotAnchor.Z-_stageFloor);UpdateModelPresentationTransform();return;}
         bool robotCentric = _stage.MovementMode == UrdfStageMode.RobotCentric;
         double scale = robotCentric ? _stage.ViewZoomPercent / 100 : 1;
         var transform = new Transform3DGroup();

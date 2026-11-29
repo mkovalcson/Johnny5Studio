@@ -7,6 +7,7 @@ namespace ServoAnimator;
 public sealed partial class RobotHeadView
 {
     private Dx11Viewport _dx11;
+    private System.Windows.Media.Media3D.ModelVisual3D _wpfSceneVisual;
     private bool _rendererSubscribed;
     private bool _lensReflectionsSubscribed;
     private int _bitmapCaptureDepth;
@@ -14,6 +15,10 @@ public sealed partial class RobotHeadView
     internal string RendererAdapter => _dx11?.AdapterName;
     internal double RendererSyncMilliseconds => _dx11?.SynchronizeMilliseconds ?? 0;
     internal long Dx11RenderedFrames => _dx11?.RenderedFrames ?? 0;
+    internal object Dx11PresentationDiagnostics => _dx11==null?null:new {
+        completedFrames=_dx11.CompletedPresentations,bootstrapFrames=_dx11.BootstrapPresentations,blockedReason=_dx11.PresentationBlockedReason,deferredFrames=_dx11.DeferredPresentations,
+        gpuCompletionMilliseconds=_dx11.CompletionMilliseconds,geometryUpdates=_dx11.Mirror.GeometryUpdates,
+        cachedMeshes=_dx11.Mirror.MeshCount };
     internal string RendererError { get; private set; }
     internal event Action RendererFrameCompleted;
 
@@ -25,7 +30,9 @@ public sealed partial class RobotHeadView
         Unloaded += (_, _) =>
         {
             _scene?.DeferWeatheringPreparation();
+            _dx11InteractionStarted = null;
             SelectRenderer(UrdfRenderer.Wpf);
+            UrdfRenderLoop.Current.SetContinuousRendering(this, false);
             UrdfRenderLoop.Current.RemoveSynchronize(UpdateLensReflections);
             _lensReflectionsSubscribed = false;
         };
@@ -33,7 +40,7 @@ public sealed partial class RobotHeadView
     internal bool SelectRenderer(UrdfRenderer renderer)
     {
         if(VrEditorMode.Active){ApplyRenderAppearance();return true;}
-        if (renderer == ActiveRenderer) { ApplyRenderAppearance(); return true; }
+        if (renderer == ActiveRenderer) { UpdateWpfSceneAttachment(); ApplyRenderAppearance(); return true; }
         RendererError = null;
         if (renderer == UrdfRenderer.Direct3D11)
         {
@@ -63,17 +70,38 @@ public sealed partial class RobotHeadView
             if (previous != null) { Children.Remove(previous.View); previous.Dispose(); }
             _status.Text = "WPF renderer\nDrag to orbit · wheel to zoom";
         }
+        UpdateWpfSceneAttachment();
+        SetRobotHidden(_tvRobotHidden);
         ApplyRenderAppearance();
         UpdateRendererSubscription();
         return ActiveRenderer == renderer;
+    }
+    private void UpdateWpfSceneAttachment()
+    {
+        // Hidden Viewport3D still owns WPF composition resources. Disconnect its
+        // scene during DX11 playback so changing tread meshes are not uploaded twice.
+        bool needed=_dx11==null || _bitmapCaptureDepth>0;
+        if(!needed){if(_viewport.Children.Count>0)_viewport.Children.Clear();return;}
+        if(_wpfSceneVisual!=null && !_viewport.Children.Contains(_wpfSceneVisual))
+        {_viewport.Children.Clear();_viewport.Children.Add(_wpfSceneVisual);}
     }
     private void FallbackRenderer(Exception error)
     {
         SelectRenderer(UrdfRenderer.Wpf);
         RendererError = error.Message; _status.Text = "DX11 stopped; using WPF. " + error.Message;
     }
+    private void UpdateContinuousRendering()
+    {
+        bool visible = IsLoaded && IsVisible;
+        if (!visible || _dx11 == null) _dx11InteractionStarted = null;
+        bool continuous = _urdfConfiguration?.Rendering?.KeepRenderingWhileIdle == true;
+        UrdfRenderLoop.Current.SetContinuousRendering(this, visible && _bitmapCaptureDepth == 0
+            && (continuous || _dx11InteractionStarted.HasValue));
+    }
+
     private void UpdateRendererSubscription()
     {
+        UpdateContinuousRendering();
         bool lensesNeeded = IsLoaded && IsVisible && _bitmapCaptureDepth == 0;
         if(lensesNeeded != _lensReflectionsSubscribed)
         {
@@ -101,12 +129,23 @@ public sealed partial class RobotHeadView
             (_urdfConfiguration.Rendering ?? new()).Profile(ActiveRenderer).LensReflectivity);
     private void SynchronizeRenderer(TimeSpan frameTime)
     {
-        try { UpdateRenderEffectSize(); _dx11?.Synchronize(_sceneLightingRoot, _camera, ActualWidth, ActualHeight); }
+        try
+        {
+            UpdateRenderEffectSize();
+            _dx11?.Synchronize(_sceneLightingRoot, _camera, ActualWidth, ActualHeight);
+            _dx11?.SetModelVisible(_presentationModel, !_tvRobotHidden);
+        }
         catch (Exception error) { FallbackRenderer(error); }
     }
     private void RenderDirect3D(TimeSpan frameTime)
     {
-        try { _dx11?.RenderFrame(); }
+        if (_dx11 is not { } renderer) return;
+        try
+        {
+            long before = renderer.RenderedFrames;
+            renderer.RenderFrame();
+            FinishDx11InteractionFrame(renderer.RenderedFrames != before);
+        }
         catch (Exception error) { FallbackRenderer(error); }
     }
     // RenderTargetBitmap cannot reliably capture an interoperated Direct3D surface.
@@ -115,6 +154,8 @@ public sealed partial class RobotHeadView
     private IDisposable UseWpfForBitmapCapture()
     {
         _bitmapCaptureDepth++;
+        UpdateWpfSceneAttachment();
+        SetRobotHidden(_tvRobotHidden);
         if (_dx11 != null) { _dx11.View.Visibility = Visibility.Hidden; _viewport.Visibility = Visibility.Visible; }
         UpdateRendererSubscription();
         return new RendererCaptureScope(this);
@@ -124,6 +165,8 @@ public sealed partial class RobotHeadView
         public void Dispose()
         {
             view._bitmapCaptureDepth--;
+            view.UpdateWpfSceneAttachment();
+            view.SetRobotHidden(view._tvRobotHidden);
             if (view._dx11 != null && view._bitmapCaptureDepth == 0) { view._viewport.Visibility = Visibility.Hidden; view._dx11.View.Visibility = Visibility.Visible; }
             view.UpdateRendererSubscription();
         }

@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Valve.VR;
 using System.Diagnostics;
 using System.Text.Json;
@@ -7,7 +7,7 @@ using Johnny5.VrBridge;
 
 namespace Johnny5VR;
 
-internal sealed class VrSession:IDisposable
+internal sealed partial class VrSession:IDisposable
 {
     internal CVRSystem System {get;}
     private readonly CVRCompositor compositor;
@@ -32,6 +32,7 @@ internal sealed class VrSession:IDisposable
     private uint lastTimedFrame;
     private long lastTimingSample;
     internal VrTransportPanel Transport {get;private set;}=null!;
+    internal VrCheatSheetPanel CheatSheet {get;private set;}=null!;
     internal VrMenu? Menu {get;private set;}
     internal EditorVrPanel? EditorPanel {get;private set;}
     internal readonly RobotPoseInteraction RobotPose=new();
@@ -50,7 +51,7 @@ internal sealed class VrSession:IDisposable
     internal void TeleportArcade(Matrix4x4 head,Vector3 feet,Vector3 lookAt)=>locomotion.Teleport(head,feet,lookAt);
     internal Vector3 ArcadeLookAt;
     internal Action<ControllerReading,bool,float,Matrix4x4,Matrix4x4>? ArcadeFrame;
-    private bool followBHeld,followStickHeld,leftFireHeld;
+    private bool followBHeld,followStickHeld,rightStickHeld,followTriggerHeld;
     private Action<VrEditorCommand>? editorCommand;
     internal void AttachEditor(int process,Action<VrEditorCommand>? command=null,Action<VrEditorNavigation>? navigate=null,Func<EditorDesktopFrame?>? capture=null,Action<VrPoseRequest>? pose=null,Action<VrMotionBatch>? motion=null,string? config=null,Action<VrRecordingRequest>? recording=null)
     {
@@ -72,7 +73,7 @@ internal sealed class VrSession:IDisposable
     internal string InputStatus {get;private set;}="Index controllers: waiting";
     internal string InputDetails=> $"{controllers?.Mode}: Left ({lastInput.Move.X:+0.00;-0.00;0.00}, {lastInput.Move.Y:+0.00;-0.00;0.00}) [{lastInput.LeftStatus}] · Right ({lastInput.Right.X:+0.00;-0.00;0.00}, {lastInput.Right.Y:+0.00;-0.00;0.00}) [{lastInput.RightStatus}]\n"+
         $"Movement {(navigation.ControllerLocomotion?"on":"off")} · Input focus {(inputFocus?"yes":"no")} · Virtual offset {locomotion.Origin.Translation.X:F2}, {locomotion.Origin.Translation.Z:F2} m"+
-        (ArcadeActive?" · Laser Range: Left drive/turn · Right Y aim · Trigger fire":"")+(bodyMotion?.Following==true?" · Left stick: Robot · Right stick: Me":"")+(lastInput.Error!=""?" · "+lastInput.Error:"")+(EditorPanel?.Error is {Length:>0} error?" · Editor panel: "+error:"")+(Menu?.Error is {Length:>0} menuError?" · "+menuError:"");
+        (ArcadeActive?" · Laser Range: Left drive/turn · Right Y aim · Trigger fire":"")+(bodyMotion?.Following==true?(bodyMotion.Hands.Manual?" · Hand mode":" · Left stick: Robot · Right stick: Me"):"")+(lastInput.Error!=""?" · "+lastInput.Error:"")+(EditorPanel?.Error is {Length:>0} error?" · Editor panel: "+error:"")+(Menu?.Error is {Length:>0} menuError?" · "+menuError:"");
     internal void Configure(ViewerSettings settings){navigation=settings;if(Transport!=null)Transport.Enabled=settings.ShowTransport;if(bodyMotion!=null){bodyMotion.ShowFollowingStatus=settings.ShowFollowStatus;bodyMotion.TrackWaistSwivel=settings.TrackWaistSwivel;}}
     internal static bool BodyInputAllowed(bool focus,bool menuVisible,bool otherInteraction,bool calibration)
         =>focus&&!menuVisible&&(calibration||!otherInteraction);
@@ -98,7 +99,7 @@ internal sealed class VrSession:IDisposable
             // Legacy/direct reads and action manifests cannot coexist within an
             // OpenVR session. Choose the backend before making any input calls.
             controllers=new ControllerInput(System,useBindings??navigation.UseSteamVrBindings);
-            Menu=new VrMenu(Adapter);Transport=new VrTransportPanel(Adapter){Enabled=navigation.ShowTransport};
+            Menu=new VrMenu(Adapter);Transport=new VrTransportPanel(Adapter){Enabled=navigation.ShowTransport};CheatSheet=new VrCheatSheetPanel(Adapter);
         }
         catch{OpenVR.Shutdown();throw;}
     }
@@ -129,7 +130,7 @@ internal sealed class VrSession:IDisposable
         BridgeTiming.Tracking(hmdValid,leftValid,rightValid,focus,bodyMotion?.Following==true,trackingDetail);
         if(bodyMotion!=null)bodyMotion.TrackingDetail=trackingDetail;
         if(!hmdValid)
-        {Transport.Suspend();followLabels?.Draw(head,null,null,false,true,FollowMovementTarget.Robot);bodyMotion?.TrackingLost(seconds);EditorPanel?.Suspend();RobotPose.Step(head,null,false,false);poseLabels?.Draw(RobotPose,head,Matrix4x4.Identity);locomotion.Step(head,Vector2.Zero,0,0,0,0,false);return false;}
+        {Transport.Suspend();CheatSheet?.Suspend();followLabels?.Draw(head,null,null,false,true,FollowMovementTarget.Robot);bodyMotion?.TrackingLost(seconds);EditorPanel?.Suspend();RobotPose.Step(head,null,false,false);poseLabels?.Draw(RobotPose,head,Matrix4x4.Identity);locomotion.Step(head,Vector2.Zero,0,0,0,0,false);return false;}
         head=Pose(poses[OpenVR.k_unTrackedDeviceIndex_Hmd].mDeviceToAbsoluteTracking);
         var move=Vector2.Zero;float turn=0;
         if(controllers!=null)
@@ -166,11 +167,9 @@ internal sealed class VrSession:IDisposable
         followBHeld=lastInput.LeftB;
         if(wasFollowing&&focus&&Menu?.Navigation.Visible!=true&&lastInput.LeftStickClick&&!followStickHeld)bodyMotion?.ToggleLaser();
         followStickHeld=lastInput.LeftStickClick;
-        if(wasFollowing&&focus&&leftHand.HasValue&&Menu?.Navigation.Visible!=true&&lastInput.LeftTrigger&&!leftFireHeld&&bodyMotion?.CanFireLaser==true)
-            editorCommand?.Invoke(VrEditorCommand.PreviewFireLaser);
-        leftFireHeld=lastInput.LeftTrigger;
         bodyMotion?.FollowButtons(lastInput,wasFollowing&&focus&&Menu?.Navigation.Visible!=true);
-        if(wasFollowing){(move,turn)=FollowStickRouting.Viewer(lastInput,true);lastInput=lastInput.ForFollowing();}
+        // In Hand mode the sticks work Johnny's hands, so they neither move you nor drive him.
+        if(wasFollowing){(move,turn)=bodyMotion!.Hands.Manual?(Vector2.Zero,0f):FollowStickRouting.Viewer(lastInput,true);lastInput=lastInput.ForFollowing();}
         if(ArcadeActive&&ArcadeTeleport!=null)
         {
             Matrix4x4? hand=rightHand.HasValue?rightHand.Value*locomotion.Origin:null;
@@ -184,6 +183,24 @@ internal sealed class VrSession:IDisposable
         selectionsFrame|=Menu is {FollowSelections:true,Navigation.Visible:true};
         if(bodyMotion!=null){bodyMotion.SelectionsOpen=selectionsFrame;bodyMotion.TuningSpeeds=Menu is {LiveFollowing:true,Navigation.Visible:true};}
         menuActive|=Transport.Step(head,locomotion.Origin,pointer,lastInput,focus&&Menu?.Navigation.Visible!=true&&!ArcadeActive,focus&&!menuActive&&bodyMotion?.Wizard==null&&!ArcadeActive);
+        // The cheat sheet takes the trigger while the controller points at it (move by its title bar, × closes).
+        menuActive|=CheatSheet.Step(head,locomotion.Origin,pointer,lastInput,focus&&Menu?.Navigation.Visible!=true&&!ArcadeActive);
+        // Follow hand controls: either trigger switches Movement / Hand mode (or fires the lowered laser),
+        // and the right stick click turns finger tracking on or off.
+        bool trigger=lastInput.LeftTrigger||lastInput.RightTrigger;
+        bool followControls=wasFollowing&&focus&&leftHand.HasValue&&rightHand.HasValue&&!menuActive
+            &&Menu?.Navigation.Visible!=true&&!lastInput.Menu&&!lastInput.Back;
+        if(followControls&&bodyMotion is {} follow)
+        {
+            if(lastInput.RightStickClick&&!rightStickHeld)follow.Hands.ToggleTracking();
+            if(trigger&&!followTriggerHeld)
+            {
+                if(follow.CanFireLaser)editorCommand?.Invoke(VrEditorCommand.PreviewFireLaser);
+                else follow.ToggleHandMode();
+            }
+        }
+        followTriggerHeld=trigger;
+        rightStickHeld=lastInput.RightStickClick;
         if(EditorPanel!=null)
         {
             var panelStart=BridgeTiming.Start();
@@ -220,24 +237,26 @@ internal sealed class VrSession:IDisposable
         if(rays.Count>0)
         {
             if(Menu?.Pointer is {} menuRay)rays[0]=(Vector3.Transform(menuRay.Start,locomotion.Origin),Vector3.Transform(menuRay.End,locomotion.Origin));
+            else if(CheatSheet.Pointer is {} sheetRay)rays[0]=sheetRay;
             else if(Transport.Pointer is {} transportRay)rays[0]=transportRay;
             else if(EditorPanel?.Pointer is {} editorRay)rays[0]=editorRay;
             else if(RobotPose.Pointer is {} poseRay)rays[0]=poseRay;
         }
         rays.AddRange(RobotPose.Visible.Where(t=>t.Control.Key==RobotPose.Hovered).Select(t=>(t.Control.Anchor,t.Label)));
-        PointerRays=(wasFollowing||ArcadeActive)&&Menu?.Navigation.Visible!=true&&Transport.Pointer==null?[]:rays.ToArray();
+        PointerRays=(wasFollowing||ArcadeActive)&&Menu?.Navigation.Visible!=true&&Transport.Pointer==null&&CheatSheet.Pointer==null?[]:rays.ToArray();
         if(ArcadeActive)ArcadeFrame?.Invoke(lastInput,focus&&leftValid&&rightValid&&!menuActive&&Menu?.Navigation.Visible!=true,seconds,head,locomotion.Origin);
         try
         {
             if(wasFollowing||followLabels!=null)
             {
                 followLabels??=new(Adapter);
-                followLabels.Draw(head,leftHand,rightHand,bodyMotion?.Following==true&&focus,bodyMotion?.MirrorFacing==true,bodyMotion?.MovementTarget??FollowMovementTarget.Robot);
+                followLabels.Draw(head,leftHand,rightHand,bodyMotion?.Following==true&&focus,bodyMotion?.MirrorFacing==true,bodyMotion?.MovementTarget??FollowMovementTarget.Robot,bodyMotion?.Hands.Tracking??true,bodyMotion?.Hands.Manual??false);
             }
         }
         catch(Exception ex){Diagnostics.Log(ex);followLabels?.Dispose();followLabels=null;}
 
-        locomotion.Step(head,move,turn,seconds,navigation.MoveSpeed,navigation.SnapTurnDegrees,focus&&!menuActive&&navigation.ControllerLocomotion&&controllers!=null,wasFollowing);
+        locomotion.Step(head,move,turn,seconds,navigation.MoveSpeed,navigation.SnapTurnDegrees,focus&&!menuActive&&navigation.ControllerLocomotion&&controllers!=null&&Tv==null,wasFollowing);
+        StepTv(head);
         if(bodyMotion?.Following==true&&focus)
         {
             var gloves=new List<GloveHand>(2);if(leftHand.HasValue)gloves.Add(new(true,leftHand.Value*locomotion.Origin,leftCurls));if(rightHand.HasValue)gloves.Add(new(false,rightHand.Value*locomotion.Origin,rightCurls));GloveHands=gloves.ToArray();
@@ -350,5 +369,5 @@ internal sealed class VrSession:IDisposable
     }
     internal static Matrix4x4 Pose(HmdMatrix34_t m)=>new(
         m.m0,m.m4,m.m8,0,m.m1,m.m5,m.m9,0,m.m2,m.m6,m.m10,0,m.m3,m.m7,m.m11,1);
-    public void Dispose(){if(disposed)return;disposed=true;DetachEditor();followLabels?.Dispose();Transport?.Dispose();bodyMotion?.Dispose();bodyMotion=null;Menu?.Dispose();Menu=null;OpenVR.Shutdown();}
+    public void Dispose(){if(disposed)return;disposed=true;DetachEditor();followLabels?.Dispose();Transport?.Dispose();CheatSheet?.Dispose();bodyMotion?.Dispose();bodyMotion=null;Menu?.Dispose();Menu=null;OpenVR.Shutdown();}
 }

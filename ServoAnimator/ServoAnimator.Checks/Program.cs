@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.IO;
 using NAudio.Wave;
 using ServoAnimator;
@@ -23,7 +23,11 @@ internal static partial class Program
     {
         try
         {
-            if(args.Contains("--paired-body"))
+            if(args.Contains("--dx11-idle"))
+            {
+                Dx11IdlePresentationChecks(); Console.WriteLine($"PASS: {_checks} DX11 idle presentation assertions.");
+            }
+            else if(args.Contains("--paired-body"))
             {
                 var app=new App();app.InitializeComponent();DisableTestStartup(app);
                 PairedBodyEditorChecks.Run(Check,Path.GetFullPath("Config/Models/Robots/Johnny5FullBody/johnny5_head.urdf"));
@@ -344,6 +348,11 @@ internal static partial class Program
             {
                 UrdfRenderLoopChecks();
                 Console.WriteLine($"PASS: {_checks} synchronized URDF render assertions.");
+            }
+            else if (args.Contains("--matrix-chairs"))
+            {
+                MatrixChairChecks();
+                Console.WriteLine($"PASS: {_checks} detailed Matrix Construct chair and television assertions.");
             }
             else if (args.Contains("--body-collisions"))
             {

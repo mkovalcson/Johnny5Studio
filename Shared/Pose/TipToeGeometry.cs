@@ -53,6 +53,7 @@ public sealed class TipToeGeometry
 
     public Vector3 Pivot { get; }
     public float CasterWheelRadius { get; }
+    public float RestTrackFloor { get; }
     public Vector2 HingeA { get; }
     public Vector2 HingeB { get; }
     public Vector2 HingeC { get; }
@@ -60,9 +61,9 @@ public sealed class TipToeGeometry
     private const int Steps = 128;
     private readonly float[] lift, forward, pitch, roll;
     private readonly float upper, lower, column;
-    private TipToeGeometry(Vector3 pivot, Vector2 a, Vector2 b, Vector2 c, Vector2 d, float wheelRadius, float[] lift, float[] forward, float[] pitch, float[] roll)
+    private TipToeGeometry(Vector3 pivot, Vector2 a, Vector2 b, Vector2 c, Vector2 d, float wheelRadius, float restTrackFloor, float[] lift, float[] forward, float[] pitch, float[] roll)
     {
-        Pivot = pivot; HingeA = a; HingeB = b; HingeC = c; HingeD = d; CasterWheelRadius = wheelRadius;
+        Pivot = pivot; HingeA = a; HingeB = b; HingeC = c; HingeD = d; CasterWheelRadius = wheelRadius; RestTrackFloor = restTrackFloor;
         this.lift = lift; this.forward = forward; this.pitch = pitch; this.roll = roll;
         upper = Vector2.Distance(a, b); lower = Vector2.Distance(c, d); column = Vector2.Distance(b, d);
     }
@@ -132,10 +133,10 @@ public sealed class TipToeGeometry
         if (track.Count == 0 || column.Count == 0) throw new InvalidDataException("TipToe needs track and caster geometry.");
         var trackHull = Hull(track); var columnHull = Hull(column);
         var lift = new float[Steps + 1]; var forward = new float[Steps + 1]; var pitch = new float[Steps + 1]; var roll = new float[Steps + 1];
-        var geometry = new TipToeGeometry(pivot, a, b, c, d, casterWheelRadius, lift, forward, pitch, roll);
         var drum = new Vector2(pivot.X, pivot.Z); var roller = new Vector2(frontRoller.X, frontRoller.Z); var axle = new Vector2(casterWheel.X, casterWheel.Z);
         static float MinZ(Vector2[] points, Func<Vector2, Vector2> move) { float min = float.MaxValue; foreach (var p in points) min = Math.Min(min, move(p).Y); return min; }
         float ground = MinZ(trackHull, p => p), casterOffset = MinZ(columnHull, p => p) - ground;
+        var geometry = new TipToeGeometry(pivot, a, b, c, d, casterWheelRadius, ground, lift, forward, pitch, roll);
         for (int i = 1; i <= Steps; i++)
         {
             float theta = (float)(MaximumRadians * i / Steps), swing = (float)(UpperBraceMaximumRadians * i / Steps);
@@ -184,6 +185,19 @@ public sealed class TipToeGeometry
         return geometry;
     }
 
+    /// <summary>Reads the rolling radius for a mesh tire, or the original cylinder radius.</summary>
+    public static float ReadCasterWheelRadius(XElement root, string wheelLink = CasterWheelLink)
+    {
+        var meshRadius = root.Element("johnny5_caster_wheel")?.Attribute("radius");
+        var cylinderRadius = root.Elements("link").FirstOrDefault(l => (string?)l.Attribute("name") == wheelLink)?
+            .Element("visual")?.Element("geometry")?.Element("cylinder")?.Attribute("radius");
+        foreach (var attribute in new[] { meshRadius, cylinderRadius })
+            if (float.TryParse((string?)attribute, NumberStyles.Float, CultureInfo.InvariantCulture, out float radius)
+                && float.IsFinite(radius) && radius > .01f)
+                return radius;
+        return .075f;
+    }
+
     private static TipToeGeometry? Load(string path)
     {
         var root = XDocument.Load(path).Root ?? throw new InvalidDataException("Empty URDF.");
@@ -201,9 +215,7 @@ public sealed class TipToeGeometry
         Vector2 Marker(string link) { var t = World(link).Translation; return new(t.X, t.Z); }
         var pivot = World(PivotLink).Translation;
         var frontRoller = World(FrontRollerLink).Translation; var casterWheel = World(CasterAxleLink).Translation;
-        float wheelRadius = .075f;
-        var wheelCylinder = root.Elements("link").FirstOrDefault(l => (string?)l.Attribute("name") == CasterWheelLink)?.Element("visual")?.Element("geometry")?.Element("cylinder");
-        if (wheelCylinder != null && float.TryParse((string?)wheelCylinder.Attribute("radius"), NumberStyles.Float, CultureInfo.InvariantCulture, out float r) && r > .01f) wheelRadius = r;
+        float wheelRadius = ReadCasterWheelRadius(root);
         // Links move with their root-child ancestor's part (the collar pins hang below the collar).
         string RootChild(string link) { while (joints.TryGetValue(link, out var j) && joints.ContainsKey(j.Item1)) link = j.Item1; return link; }
         var track = new HashSet<Vector2>(); var column = new HashSet<Vector2>();

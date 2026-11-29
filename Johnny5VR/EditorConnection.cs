@@ -4,7 +4,7 @@ using Johnny5.VrBridge;
 
 namespace Johnny5VR;
 
-internal sealed class EditorConnection:IDisposable
+internal sealed partial class EditorConnection:IDisposable
 {
     internal Process Process {get;}
     internal string Config {get;}
@@ -45,6 +45,9 @@ internal sealed class EditorConnection:IDisposable
     // Each editor window image costs the editor's UI thread 100–300 ms, which
     // delays its robot scene updates. Ask for images only while someone sees them.
     internal volatile bool DesktopWanted=true;
+    internal Exception? Failure {get;private set;}
+    internal static bool StartupSceneReady(VrFrame frame)=>
+        !string.IsNullOrWhiteSpace(frame.Model)&&frame.Nodes.Any(n=>n.Robot)&&frame.Pose is {Handles.Length:>0,AppearanceBusy:false};
     internal string Status {get;private set;}="Starting editor…";
     internal long FramesReceived,TransferredMeshes,TransferredTextures;
     internal EditorConnection(string executable,string config)
@@ -85,7 +88,7 @@ internal sealed class EditorConnection:IDisposable
                 using var cancel=stop.Token.Register(()=>pipe.Dispose());using var reader=new BinaryReader(pipe,System.Text.Encoding.UTF8,true);
                 while(!stop.IsCancellationRequested&&!Process.HasExited)
                 {
-                    if(!Active||!DesktopWanted){await Task.Delay(50,stop.Token);continue;}
+                    if(!Active||!DesktopWanted||BufferedSuspended){await Task.Delay(50,stop.Token);continue;}
                     var requestStart=BridgeTiming.Start();
                     await pipe.WriteAsync(new byte[]{1},stop.Token);await pipe.FlushAsync(stop.Token);
                     int count=await Task.Run(()=>SceneWire.Count(reader,DesktopWire.MaxPacket),stop.Token);var bytes=new byte[count];await pipe.ReadExactlyAsync(bytes,stop.Token);
@@ -134,6 +137,8 @@ internal sealed class EditorConnection:IDisposable
             bool? sentFollow=null,sentBackdrop=null;long cycleStart=0;
             while(!stop.IsCancellationRequested&&!Process.HasExited)
             {
+                await PumpBuffered(writer,reader);
+                if(BufferedSuspended){await Task.Delay(10,stop.Token);continue;}
                 if(sentFollow!=FollowActive||sentBackdrop!=UseFollowBackdrop)
                 {sentFollow=FollowActive;sentBackdrop=UseFollowBackdrop;writer.Write((byte)8);writer.Write(sentFollow.Value);writer.Write(sentBackdrop.Value);writer.Flush();}
                 SendPause(motion:true);
@@ -179,9 +184,15 @@ internal sealed class EditorConnection:IDisposable
                 }
             }
         }
-        catch(Exception ex) when(ex is IOException or OperationCanceledException or ObjectDisposedException){Status=stop.IsCancellationRequested?"Editor disconnected":Process.HasExited?"Editor closed":"Editor connection ended: "+ex.Message;}
-        catch(Exception ex){Status="Editor connection error: "+ex.Message;Diagnostics.Log(ex);}
+        catch(Exception ex) when(ex is IOException or OperationCanceledException or ObjectDisposedException)
+        {
+            Status=stop.IsCancellationRequested?"Editor disconnected":Process.HasExited?"Editor closed":"Editor connection ended: "+ex.Message;
+            if(!stop.IsCancellationRequested){Failure=ex;Diagnostics.Log(new IOException("VR Editor scene connection ended. "+Status,ex));}
+        }
+        catch(Exception ex){Failure=ex;Status="Editor connection error: "+ex.Message;Diagnostics.Log(ex);}
+        finally{while(bufferedCalls.TryDequeue(out var call))call.Reply.TrySetException(Failure??new IOException("Editor disconnected; take remains retained."));}
     }
-    internal void RequestClose(){Pause();if(!Process.HasExited)Process.CloseMainWindow();}
+    internal void RequestClose(){Pause();if(!Process.HasExited){Process.Refresh();Process.CloseMainWindow();}}
     public void Dispose(){stop.Cancel();/* Never kill an editor with potentially unsaved work. */}
 }
+

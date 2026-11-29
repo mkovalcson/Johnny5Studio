@@ -10,7 +10,8 @@ internal sealed partial class UrdfScene
     private sealed class TreadLayer
     {
         internal GeometryModel3D Visual;
-        internal MeshGeometry3D[] Frames;
+        internal MeshGeometry3D[] Frames, DisplayFrames;
+        internal string[] FrameFiles;
         internal int Index = -1;
     }
     private sealed record TreadRotor(Matrix3D OriginalToWorld, Matrix3D WorldToLink,
@@ -37,7 +38,9 @@ internal sealed partial class UrdfScene
         }
         return result;
     }
-    private void InitializeTreads()
+    private bool _treadFramesPending;
+
+    private void InitializeTreads(bool deferFrames)
     {
         string path = Path.Combine(_baseDirectory, "Meshes", "Body", "Treads", "tread_animation.json");
         if (!File.Exists(path)) return;
@@ -62,13 +65,17 @@ internal sealed partial class UrdfScene
                             throw new InvalidDataException("Missing tread visual: " + visualName);
                         var files = layer.GetProperty("frames").EnumerateArray().Select(p => p.GetString()).ToArray();
                         if (files.Length != phases) throw new InvalidDataException("Incorrect tread frame count.");
-                        var frames = files.Select(file =>
+                        var paths = files.Select(file =>
                         {
                             string full = Path.GetFullPath(Path.Combine(_baseDirectory, file));
                             if (!ConfigPathService.IsWithin(_baseDirectory, full)) throw new InvalidDataException("Tread frame must be inside its model folder.");
-                            var mesh = PrimitiveMeshes.Stl(full, new Vector3D(1, 1, 1)); mesh.Freeze(); return mesh;
+                            return full;
                         }).ToArray();
-                        side.Layers.Add(new TreadLayer { Visual = visual, Frames = frames });
+                        side.Layers.Add(new TreadLayer
+                        {
+                            Visual = visual, FrameFiles = paths,
+                            Frames = deferFrames ? null : ReadTreadFrames(paths)
+                        });
                     }
                     catch (Exception ex) { Debug.WriteLine("Tread layer skipped: " + ex.Message); }
                 }
@@ -106,18 +113,80 @@ internal sealed partial class UrdfScene
             foreach (var item in _pendingTreadTransforms) item.Visual.Transform = item.Transform;
             foreach (var layer in left.Layers.Concat(right.Layers))
             {
-                // Animated STL frames contain complete faces; retire any static exterior-only back mesh.
-                if (_openBackVisuals.TryGetValue(layer.Visual, out var back)) back.Geometry = null;
-                layer.Visual.BackMaterial = layer.Visual.Material;
-                _originalMaterials[layer.Visual] = (layer.Visual.Material, layer.Visual.BackMaterial);
+                if (layer.Frames != null) EnableTreadLayer(layer);
             }
+            _treadFramesPending = deferFrames && left.Layers.Concat(right.Layers).Any();
             _treadPhases = phases; _treadStep = step; _treadLeft = left; _treadRight = right;
+            RefreshDisplayTreadFrames();
             SetTreadTravel(0, 0);
         }
         catch (Exception ex) { Debug.WriteLine("Tread animation unavailable: " + ex.Message); }
         finally { _pendingTreadTransforms.Clear(); }
     }
     private readonly List<(GeometryModel3D Visual, MatrixTransform3D Transform)> _pendingTreadTransforms = new();
+
+    private static MeshGeometry3D[] ReadTreadFrames(string[] files)
+    {
+        return files.Select(path =>
+        {
+            var mesh = PrimitiveMeshes.Stl(path, new Vector3D(1, 1, 1));
+            if (!mesh.IsFrozen) mesh.Freeze();
+            return mesh;
+        }).ToArray();
+    }
+
+    private void EnableTreadLayer(TreadLayer layer)
+    {
+        // Animated meshes include the complete surface.
+        for (int i = 0; i < layer.Frames.Length; i++)
+            TrackSurfaceNormalSource(layer.Frames[i], layer.FrameFiles[i], "1 1 1");
+        _curvedBodySurfaces.Remove(layer.Visual);
+        if (_openBackVisuals.TryGetValue(layer.Visual, out var back))
+        {
+            _curvedBodySurfaces.Remove(back);
+            back.Geometry = null;
+        }
+        layer.Visual.BackMaterial = layer.Visual.Material;
+        _originalMaterials[layer.Visual] = (layer.Visual.Material, layer.Visual.BackMaterial);
+    }
+
+    internal async Task LoadDeferredTreadsAsync(CancellationToken token)
+    {
+        if (_treadLeft == null) return;
+        var layers = _treadLeft.Layers.Concat(_treadRight.Layers).Where(l => l.Frames == null).ToArray();
+        if (layers.Length == 0) return;
+        var paths = layers.Select(layer => layer.FrameFiles).ToArray();
+        var frames = await Task.Run(() => paths.Select(files =>
+        {
+            token.ThrowIfCancellationRequested();
+            try { return ReadTreadFrames(files); }
+            catch (Exception ex) { Debug.WriteLine("Tread layer skipped: " + ex.Message); return null; }
+        }).ToArray(), token);
+        token.ThrowIfCancellationRequested();
+        for (int i = 0; i < layers.Length; i++)
+        {
+            if (frames[i] == null) continue;
+            layers[i].Frames = frames[i];
+            EnableTreadLayer(layers[i]);
+        }
+        RefreshDisplayTreadFrames();
+        _treadFramesPending = false;
+        _weatheringSnapshot = null;
+        double left = _treadLeft.LastDistance, right = _treadRight.LastDistance;
+        _treadLeft.LastDistance = _treadRight.LastDistance = double.NaN;
+        SetTreadTravel(left, right);
+    }
+
+    private void RefreshDisplayTreadFrames()
+    {
+        if (_treadLeft == null) return;
+        foreach (var layer in _treadLeft.Layers.Concat(_treadRight.Layers))
+        {
+            if (layer.Frames == null) continue;
+            layer.DisplayFrames = layer.Frames.Select(frame => BodySurfaceGeometry(WeatheredTreadFrame(frame))).ToArray();
+            if (layer.Index >= 0) layer.Visual.Geometry = layer.DisplayFrames[layer.Index];
+        }
+    }
 
     internal void SetTreadTravel(double leftForwardMetres, double rightForwardMetres)
     {
@@ -129,7 +198,11 @@ internal sealed partial class UrdfScene
             double phase = -forward / _treadStep; // Manifest increasing phases drive backwards.
             int index = (int)((Math.Floor(phase) % _treadPhases + _treadPhases) % _treadPhases);
             foreach (var layer in side.Layers)
-                if (layer.Index != index) { layer.Visual.Geometry = WeatheredTreadFrame(layer.Frames[index]); layer.Index = index; }
+                if (layer.DisplayFrames != null && layer.Index != index)
+                {
+                    layer.Visual.Geometry = layer.DisplayFrames[index];
+                    layer.Index = index;
+                }
             foreach (var rotor in side.Rotors)
             {
                 var matrix = rotor.OriginalToWorld;

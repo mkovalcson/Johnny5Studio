@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 
 namespace ServoAnimator
 {
@@ -46,14 +46,25 @@ namespace ServoAnimator
                     !string.IsNullOrWhiteSpace(command.TextValue))
                     command.TextValue = ToRelative(configFolder, command.TextValue);
             LocalizeBackdropImages(document.Commands, configFolder);
+            document.UrdfSequenceSetup?.Background?.EnsureLocalImage(configFolder);
             document.UrdfBackgroundFile = Reference(configFolder, document.UrdfBackgroundFile);
+            document.UrdfRobotModelFile = Reference(configFolder, document.UrdfRobotModelFile);
+            document.UrdfSceneryModelFile = Reference(configFolder, document.UrdfSceneryModelFile);
             return document;
         }
         private static void LocalizeBackdropImages(IEnumerable<ServoCommand> commands, string root)
         {
             foreach (var command in commands ?? Enumerable.Empty<ServoCommand>())
             {
-                if (command.Servo == ServoNames.LoadBackdrop && !string.IsNullOrWhiteSpace(command.TextValue))
+                if (command.Servo == ServoNames.Play && command.VoiceConversion is { } voice)
+                {
+                    command.VoiceConversion = voice with
+                    {
+                        SourcePath = Reference(root, voice.SourcePath),
+                        ConvertedPath = Reference(root, voice.ConvertedPath)
+                    };
+                }
+                if (command.Servo is ServoNames.LoadBackdrop or ServoNames.URDFBackground && !string.IsNullOrWhiteSpace(command.TextValue))
                 {
                     BackdropCommand backdrop = null;
                     try { backdrop = BackdropCommand.Read(command.TextValue); } catch (System.Text.Json.JsonException) { }

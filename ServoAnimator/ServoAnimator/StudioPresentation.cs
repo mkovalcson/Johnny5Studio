@@ -32,6 +32,7 @@ namespace ServoAnimator
         public ServoNames Servo => Command.Servo;
         public ImageSource IconSource => ServoIconProvider.For(Servo);
         public bool IsCommandRow => true;
+        public bool Inspected { get; init; }
         public bool SplineEnabled { get; init; }
         public bool CanSpline => SplineBreakOperations.SupportsSpline(Command);
         public bool BreakSpline => Command?.BreakSpline == true;

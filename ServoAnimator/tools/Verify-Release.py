@@ -12,6 +12,9 @@ files = [file for file in package.rglob('*') if file.is_file()]
 assert files and not any('sylogist' in str(file).lower() for file in files)
 assert not (package / 'Paths.json').exists()
 assert not any('.venv' in file.parts for file in files)
+default_robot = config / 'Models/Robots/Johnny5Mix/johnny5_head.urdf'
+assert list((config / 'Models/Robots').rglob('*.urdf')) == [default_robot]
+assert not (package / 'Models').exists()
 references = 0
 
 def inspect(data, key=''):
@@ -47,7 +50,8 @@ for model in package.rglob('*.urdf'):
 for required in ('AnimationEditorPlayer.exe', 'AnimationEditorPlayer.dll', 'coreclr.dll',
                  'Help/HelpIndex.json', 'Config/ServoConfig.json', 'Config/URDFconfig.json',
                  'Config/TIC/ticcmd.exe', 'FaceTracking/tracker.py', 'FaceTracking/face_landmarker.task',
-                 'Config/Models/Robots/Johnny5FullBody/johnny5_head.urdf',
+                 'Config/Models/Robots/Johnny5Mix/johnny5_head.urdf',
+                 'Config/Models/Robots/Johnny5Mix/johnny5_head.URDFconfig.json',
                  'Config/Models/Scenery/MatrixConstruct/MatrixConstruct_backdrop.urdf', 'J5 Studio Desktop.cmd'):
     assert (package / required).is_file(), required
 print(f'PASS: {len(files)} packaged files, {references} relative model references, {meshes} mesh references; no Sylogist assets or workstation paths.')

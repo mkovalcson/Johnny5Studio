@@ -21,8 +21,13 @@ public sealed partial class RobotHeadView
         _casterAngle = casterAngle; _casterTarget = casterTarget;
         _casterWheelLeft=wheelLeft;_casterWheelRight=wheelRight;
         double turn = _modelSpinDegrees + (_stage?.HeadingDegrees ?? 0);
-        if (_treadForwardMetres == forwardMetres && _treadTurnDegrees == turn) return;
+        if (_treadForwardMetres == forwardMetres && _treadTurnDegrees == turn)
+        {
+            if (_treadsDirty) RequestSceneFrame(this, EventArgs.Empty);
+            return;
+        }
         _treadForwardMetres = forwardMetres; _treadTurnDegrees = turn; _treadsDirty = true;
+        RequestSceneFrame(this, EventArgs.Empty);
     }
     private void AdvanceTreads(double forwardMetres, double turnDegrees)
     {
@@ -32,6 +37,7 @@ public sealed partial class RobotHeadView
         // callbacks can arrive separately during the same rendered frame.
         _casterPendingForward += forwardMetres; _casterPendingTurn += turnDegrees;
         _treadForwardMetres += forwardMetres; _treadTurnDegrees += turnDegrees; _treadsDirty = true;
+        RequestSceneFrame(this, EventArgs.Empty);
     }
     private void RenderTreadFrame(TimeSpan frameTime)
     {
@@ -51,6 +57,7 @@ public sealed partial class RobotHeadView
         if (!_casterTimelineOwned && trail <= 0 && _casterAngle != _casterTarget)
         {
             _casterAngle = CasterSwivel.Advance(_casterAngle, _casterTarget, seconds); _treadsDirty = true;
+            if (IsLoaded && IsVisible && _casterAngle != _casterTarget) UrdfRenderLoop.Current.RequestFrame();
         }
         if(!_casterTimelineOwned)
         {

@@ -38,8 +38,9 @@ internal sealed partial class ControllerRecordingWindow : Window
     internal event Action<ControllerKind, HashSet<ServoNames>, double> StartRequested;
     internal event Action ReadyRequested, ReplayRequested, StopRequested, ProcessingChanged, KeepRequested;
 
-    internal ControllerRecordingWindow(double cursor, string configRoot = null, IEnumerable<RobotControls> faceControls = null)
+    internal ControllerRecordingWindow(double cursor, string configRoot = null, IEnumerable<RobotControls> faceControls = null, FolderSettings folders = null)
     {
+        _voiceFolders = folders ?? new FolderSettings();
         _settingsPath = configRoot == null ? null : System.IO.Path.Combine(configRoot, "ControllerRecordingSettings.json");
         _faceOwned = (faceControls ?? Array.Empty<RobotControls>()).ToHashSet();
         HelpSystem.EnableContextHelp(this, "controller-recording");

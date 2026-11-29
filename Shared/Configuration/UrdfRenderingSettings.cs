@@ -14,6 +14,8 @@ public enum UrdfAccessory { None, Toolbox, Laser }
 public sealed class UrdfRenderingSettings
 {
     public UrdfRenderer SelectedRenderer { get; set; } = UrdfRenderer.Wpf;
+    public bool KeepRenderingWhileIdle { get; set; }
+    public bool SmoothCurvedBodySurfaces { get; set; } = true;
     // Shared across renderers; the clean model is always the default.
     public int WeatheringLevel { get; set; }
     public UrdfRobotFinish RobotFinish { get; set; }
@@ -21,7 +23,7 @@ public sealed class UrdfRenderingSettings
     public UrdfRenderProfile Wpf { get; set; } = new();
     public UrdfRenderProfile Direct3D11 { get; set; } = new();
     public UrdfRenderProfile Profile(UrdfRenderer renderer) => renderer == UrdfRenderer.Direct3D11 ? Direct3D11 : Wpf;
-    public UrdfRenderingSettings Clone() => new() { SelectedRenderer = SelectedRenderer, WeatheringLevel = WeatheringLevel, RobotFinish = RobotFinish, DefaultAccessory = DefaultAccessory, Wpf = Wpf?.Clone() ?? new(), Direct3D11 = Direct3D11?.Clone() ?? new() };
+    public UrdfRenderingSettings Clone() => new() { SelectedRenderer = SelectedRenderer, KeepRenderingWhileIdle = KeepRenderingWhileIdle, SmoothCurvedBodySurfaces = SmoothCurvedBodySurfaces, WeatheringLevel = WeatheringLevel, RobotFinish = RobotFinish, DefaultAccessory = DefaultAccessory, Wpf = Wpf?.Clone() ?? new(), Direct3D11 = Direct3D11?.Clone() ?? new() };
     public void Normalize()
     {
         if (!Enum.IsDefined(SelectedRenderer)) SelectedRenderer = UrdfRenderer.Wpf;

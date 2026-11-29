@@ -20,7 +20,7 @@ namespace ServoAnimator
         private readonly Action<ServoNames, double> _previewGang;
         private readonly Action<ServoNames, RobotControls, double> _previewChild;
         private readonly Action _zeroFlaps;
-        private readonly string _defaultPath;
+        private readonly string _defaultPath, _configRoot, _modelFile;
         private readonly Action _saved;
         private readonly Action _restored;
         private readonly Func<UrdfFraming> _captureFraming;
@@ -38,7 +38,7 @@ namespace ServoAnimator
                                 string configFolder,
                                 Action saved = null,
                                 Action restored = null,
-                                Func<UrdfFraming> captureFraming = null)
+                                Func<UrdfFraming> captureFraming = null, string modelFile = null)
         {
             InitializeComponent();
             HelpSystem.EnableContextHelp(this, "urdf-configuration");
@@ -61,9 +61,9 @@ namespace ServoAnimator
             _captureFraming = captureFraming;
             _openingConfig = UrdfConfiguration.CreateDefault();
             _openingConfig.CopyFrom(config);
-            _defaultPath = Path.Combine(
-                string.IsNullOrWhiteSpace(configFolder) ? AppContext.BaseDirectory : configFolder,
-                "URDFconfig.json");
+            _configRoot = string.IsNullOrWhiteSpace(configFolder) ? AppContext.BaseDirectory : configFolder;
+            _modelFile = modelFile;
+            _defaultPath = ConfigurationStore.UrdfConfigPath(_configRoot, _modelFile);
             ConfigPathText.Text = "Default: " + ConfigPathService.Display(_defaultPath);
             SyncAudioLedGainControls();
             SyncLightIntensityControls();
@@ -166,20 +166,27 @@ namespace ServoAnimator
             BuildBodyControls();
         }
 
+        internal Action OpenRenderSettings { get; set; }
+        private void OpenRenderSettings_Click(object sender, RoutedEventArgs e) => OpenRenderSettings?.Invoke();
+
         private void Back_Click(object sender, RoutedEventArgs e)
         {
+            var render = UrdfRenderDefaults.Capture(_config.Rendering);
             _config.CopyFrom(_openingConfig);
+            render.ApplyTo(_config.Rendering);
             SyncAudioLedGainControls();
             SyncLightIntensityControls();
             SyncRenderingControls();
             BuildGroups();
             _restored?.Invoke();
-            ConfigPathText.Text = "Restored values from when URDF Configuration was opened. Save Default to persist.";
+            ConfigPathText.Text = "Restored values from when URDF Model Configuration was opened. Save Default to persist.";
         }
 
         private void ResetDefaults_Click(object sender, RoutedEventArgs e)
         {
-            _config.CopyFrom(UrdfConfiguration.CreateDefault());
+            var render = UrdfRenderDefaults.Capture(_config.Rendering);
+            _config.CopyFrom(UrdfConfiguration.CreateDefault(_modelFile));
+            render.ApplyTo(_config.Rendering);
             SyncAudioLedGainControls();
             SyncLightIntensityControls();
             SyncRenderingControls();
@@ -198,7 +205,7 @@ namespace ServoAnimator
             catch (Exception ex)
             {
                 MessageBox.Show(this, "Could not zero the flap calibration:\n" + ex.Message,
-                    "URDF Configuration", MessageBoxButton.OK, MessageBoxImage.Error);
+                    "URDF Model Configuration", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -206,16 +213,22 @@ namespace ServoAnimator
         {
             try
             {
-                _config.Presentation.CreateBrush(Path.GetDirectoryName(_defaultPath), (Brush)FindResource("ViewportBackground"));
-                _config.Save(_defaultPath);
+                _config.Presentation.CreateBrush(_configRoot, (Brush)FindResource("ViewportBackground"));
+                ConfigurationStore.SaveUrdfModel(_config, _defaultPath, _configRoot, _modelFile);
                 _saved?.Invoke();
                 ConfigPathText.Text = "Saved + applied: " + ConfigPathService.Display(_defaultPath);
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, "Could not save URDFconfig.json:\n" + ex.Message,
-                    "URDF Configuration", MessageBoxButton.OK, MessageBoxImage.Error);
+                    "URDF Model Configuration", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        internal void ApplySavedAppearance(Action<UrdfRenderingSettings> change)
+        {
+            change(_openingConfig.Rendering);
+            SyncRenderingControls();
         }
 
         public void ReloadFromSharedConfig()

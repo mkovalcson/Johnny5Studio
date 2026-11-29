@@ -14,6 +14,7 @@
 
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace ServoAnimator
@@ -22,6 +23,12 @@ namespace ServoAnimator
     {
         [JsonPropertyName("configFolder")]
         public string ConfigFolder { get; set; } = "";
+
+        [JsonPropertyName("applioFolder")]
+        public string ApplioFolder { get; set; }
+
+        [JsonIgnore]
+        public string ApplioFolderOrDefault => ApplioFolder ?? @"X:\Johnny5\Applio";
 
         [JsonPropertyName("projectFolder")]
         public string ProjectFolder { get; set; } = "";
@@ -62,7 +69,16 @@ namespace ServoAnimator
         {
             string selected = ConfigurationContext.CurrentRoot ?? SessionConfigFolder;
             if (!string.IsNullOrWhiteSpace(selected))
-                return new FolderSettings { ConfigFolder = selected, ProjectFolder = Path.Combine(selected, "Projects") };
+            {
+                var session = new FolderSettings { ConfigFolder = selected, ProjectFolder = Path.Combine(selected, "Projects") };
+                try
+                {
+                    if (File.Exists(FilePath))
+                        session.ApplioFolder = JsonSerializer.Deserialize<FolderSettings>(File.ReadAllText(FilePath))?.ApplioFolder;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+                return session;
+            }
             try
             {
                 if (File.Exists(FilePath))
@@ -138,6 +154,33 @@ namespace ServoAnimator
             return null;
         }
 
+        // Only change the machine's Applio path when browsing from a conversion
+        // window. A VR session may be using a temporary Config override.
+        public void SaveApplioFolder(string path)
+        {
+            path = NormalizeApplioFolder(path);
+            var settings = File.Exists(FilePath)
+                ? JsonNode.Parse(File.ReadAllText(FilePath)) as JsonObject ?? new JsonObject()
+                : new JsonObject();
+            settings["applioFolder"] = path;
+            string temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(temporary, FilePath, overwrite: true);
+                ApplioFolder = path;
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        }
+
+        public static string NormalizeApplioFolder(string path)
+        {
+            path = path?.Trim() ?? "";
+            if (path.Length == 0) return "";
+            if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("Enter a full Applio folder path.");
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        }
+
         public void Save()
         {
             ProjectFolder = Path.Combine(ConfigFolderOrDefault, "Projects");
@@ -150,6 +193,7 @@ namespace ServoAnimator
             {
                 ConfigFolder = storedConfig,
                 ProjectFolder = "Projects",
+                ApplioFolder = ApplioFolder,
                 LastSequenceFolder = ConfigurationPaths.IsWithin(config, LastSequenceFolder)
                     ? Path.GetRelativePath(config, Path.GetFullPath(LastSequenceFolder))
                     : "",

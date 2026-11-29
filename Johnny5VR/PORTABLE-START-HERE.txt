@@ -1,4 +1,4 @@
-JOHNNY 5 VR VIEWER + VR ANIMATION EDITOR - PORTABLE 0.9.0
+JOHNNY 5 VR VIEWER + VR ANIMATION EDITOR - PORTABLE @STUDIO_VERSION@
 
 Windows x64 / SteamVR / Bigscreen Beyond 2e / Index controllers
 
@@ -226,11 +226,10 @@ it to centre before another turn. A menu or editor panel interaction
 
 pauses walking; physical headset movement continues.
 
-Full robot defaults to six feet / 1.8288 m tall. Robot height changes the
-
-robot without resizing the room; Scene scale affects both. Apply scene
-
-updates placement. Save settings stores choices in Settings/viewer.json.
+Models keep their authored URDF dimensions: one metre is one VR metre.
+Robot-height and scene resizing controls have been removed; old size
+overrides are ignored. Apply scene updates placement, and Save settings
+stores the remaining choices in Settings/viewer.json.
 
 Drag the desktop sidebar divider to resize it; status remains at bottom.
 
@@ -259,4 +258,18 @@ If something fails, send Diagnostics/viewer.log. For controller trouble
 include controller-input.txt; for projection include vr-rendering.json.
 
 Keep an older release folder until you have tested the new version.
+
+
+
+## Timeline props and true-scale VR (2.27.11)
+
+Standalone sequence and movie playback now evaluates URDF Prop commands using the same ownership and interpolation engine as the editors. Place, Attach, Release, Hide and Show retain named instances. Parent-prop offsets keep markers mounted on whiteboards; hand attachments follow the complete animated arm and both wrist joints. Pickup transfers the existing instance, so no marker remains duplicated on its board. Floor-standing props preserve floor contact after rotation and scale. Whiteboard markers use their selected colors, magnetically stick when placed or released near a writing surface, and leave ink when their nib contacts it. Seeking reconstructs ownership and filters ink to the selected time. Starting or looping a sequence resets its timeline prop and ink history; static scene props remain part of the selected scene.
+
+Prop models and colored variants use persistent GPU buffers. During movement, the player updates their transforms; growing ink uses a reusable dynamic buffer. Both headset eyes and the desktop preview draw the same evaluated frame. Prop models must be installed under Config with their referenced assets.
+
+VR now preserves the dimensions authored in URDF: one model metre is one VR metre. Robot-height normalization and global scene resizing have been removed from standalone playback and live editor rendering. Legacy Scale and RobotHeightMetres settings are ignored, and the corresponding controls have been removed. Distance and scene heading change placement, not size. An explicit scale authored on a prop or URDF mesh remains part of that asset. No CAD meshes or sequence commands are changed by this update.
+
+Checks: `--timeline-prop-check` exercises parenting, hand following, release, floor contact, seeking, loop resets, colors, ink and GPU buffer reuse without a headset. `--prop-sequence-preview <Config> <sequence-relative-path> <output-folder>` renders read-only diagnostic frames of the whiteboard Function Test sequence.
+
+Standalone playback now supports LCD Show text/images, beam effects and sound, timeline background/scene changes, and fixed VR image/video backdrop surfaces. Video pauses with the sequence. Authored camera moves and zooms remain disabled in VR.
 

@@ -9,7 +9,7 @@ namespace ServoAnimator;
 internal sealed partial class ControllerRecordingWindow
 {
     private readonly CheckBox _recordAudio = new() { Content = "Record Audio", Margin = new Thickness(0, 8, 0, 4) };
-    private readonly CheckBox _convertVoice = new() { Content = "Automatically Convert Voice when Recording Finishes", Margin = new Thickness(0, 0, 0, 8), IsEnabled = false };
+    private readonly CheckBox _convertVoice = new() { Content = new TextBlock { Text = "Automatically Convert Voice when Recording Finishes and you select \"Keep Take\"", TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 0, 0, 8), IsEnabled = false };
     private readonly ComboBox _microphone = new() { MinWidth = 230, DisplayMemberPath = "Name", ToolTip = "Select a microphone to monitor its level" };
     private readonly ProgressBar _audioPeak = new() { Minimum = -60, Maximum = 0, Value = -60, Height = 14, Width = 190, Background = Brushes.DarkSlateGray, Foreground = Brushes.LimeGreen };
     private readonly TextBlock _audioLevel = new() { Text = "−∞ dBFS", Width = 85 };
@@ -29,6 +29,7 @@ internal sealed partial class ControllerRecordingWindow
         HelpSystem.SetTopic(_clip, "recording-audio");
         _setup.Children.Add(_recordAudio);
         _setup.Children.Add(_convertVoice);
+        AddApplioControls();
         HelpSystem.SetTopic(_convertVoice, "recording-audio");
         _recordAudio.Checked += (_, _) => _convertVoice.IsEnabled = true;
         _recordAudio.Unchecked += (_, _) => _convertVoice.IsEnabled = false;

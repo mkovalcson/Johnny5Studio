@@ -100,6 +100,11 @@ internal static partial class Program
             await Task.Delay(2000);
             Check(view.ActiveRenderer == UrdfRenderer.Direct3D11 && view.Dx11RenderedFrames > 0, "DX11 actually renders hardware frames: " + view.RendererError);
             Console.WriteLine("DX11 adapter: " + view.RendererAdapter);
+            var idleFrame = Capture("Dx11-idle-initial");
+            long settledFrames = view.Dx11RenderedFrames;
+            await Task.Delay(450);
+            Check(view.Dx11RenderedFrames == settledFrames, "A stationary visible DX11 view performs no additional draws");
+            Check(idleFrame.SequenceEqual(Capture("Dx11-idle-held")), "The sleeping DX11 surface retains the last frame");
             var draw = (Action<TimeSpan>)typeof(RobotHeadView).GetMethod("RenderDirect3D", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 .CreateDelegate(typeof(Action<TimeSpan>), view);
             UrdfRenderLoop.Current.RemoveRender(draw);
@@ -119,11 +124,17 @@ internal static partial class Program
             window.Width += 80; await Task.Delay(400); window.Width -= 80; await Task.Delay(400);
             Check(view.Dx11RenderedFrames > beforeResize && view.ActiveRenderer == UrdfRenderer.Direct3D11, "DX11 keeps rendering after resizing");
             var beforePointerZoom=view.CaptureCurrentFraming();
+            long framesBeforeZoom = view.Dx11RenderedFrames;
             var zoomPointer=new Point(view.ActualWidth*.58,view.ActualHeight*.35);
             Check(view.TryPointerZoomAnchor(zoomPointer,out var zoomAnchor)&&view.ZoomAtPointer(zoomPointer,120),"Actual DX11 view accepts pointer-centered zoom");
             object[] zoomProjection={zoomAnchor,new Point()};
             Check((bool)typeof(RobotHeadView).GetMethod("ProjectZoomAnchor",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(view,zoomProjection)&&
                 ((Point)zoomProjection[1]-zoomPointer).Length<.05,"Actual DX11 camera keeps the selected surface under the cursor");
+            await Task.Delay(250);
+            Check(view.Dx11RenderedFrames > framesBeforeZoom, "Zoom wakes a sleeping DX11 viewport");
+            long zoomFrames = view.Dx11RenderedFrames;
+            await Task.Delay(250);
+            Check(view.Dx11RenderedFrames == zoomFrames, "Rendering sleeps again after zoom stops");
             await Task.Delay(250);
             Check(view.ActiveRenderer==UrdfRenderer.Direct3D11&&view.Dx11RenderedFrames>beforeResize,"DX11 continues rendering after pointer zoom");
             view.ApplyFraming(beforePointerZoom);await Task.Delay(100);
@@ -338,6 +349,8 @@ internal static partial class Program
             view.SetExportBackground((Brush)ViewField("_configuredBackground"));
             ViewCall("UpdateMovingBackgroundSubscription");
             var initialMatrix = ((MatrixTransform)ViewField("_backgroundTransform")).Matrix;
+            Action<TimeSpan> movingBackgroundPlayback = _ => { };
+            UrdfRenderLoop.Current.AddAnimation(movingBackgroundPlayback);
             await Task.Delay(500); Capture("Dx11-moving-background");
             Check((bool)ViewField("_backgroundSubscribed") && initialMatrix != ((MatrixTransform)ViewField("_backgroundTransform")).Matrix,
                 "Moving background advances in the shared cycle while DX11 draws the robot");
@@ -347,6 +360,7 @@ internal static partial class Program
             window.Show(); await Task.Delay(300);
             Check((double)ViewField("_backgroundElapsed") > pausedBackground && view.ActiveRenderer == UrdfRenderer.Direct3D11,
                 "Showing the preview resumes coordinated background and DX11 updates");
+            UrdfRenderLoop.Current.RemoveAnimation(movingBackgroundPlayback);
             UrdfRenderLoop.Current.RemoveRender(draw); pausedFrames = view.Dx11RenderedFrames; await Task.Delay(150);
             Check(view.Dx11RenderedFrames == pausedFrames, "Resize and visibility changes cannot restart an independent DX11 draw loop");
             UrdfRenderLoop.Current.AddRender(draw);

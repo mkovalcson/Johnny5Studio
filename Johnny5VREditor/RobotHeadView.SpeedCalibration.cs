@@ -22,7 +22,12 @@ public sealed partial class RobotHeadView
     public bool CalibratedMotionPaused
     {
         get => _calibratedMotionPaused;
-        set { if (_calibratedMotionPaused != value) _motionLastFrame = null; _calibratedMotionPaused = value; }
+        set
+        {
+            if (_calibratedMotionPaused == value) return;
+            _calibratedMotionPaused = value;
+            RefreshCalibratedMotionPermission();
+        }
     }
     public bool SnapCalibratedMotion { get; set; }
     public Func<bool> CalibratedMotionAllowed { get; set; }
@@ -74,8 +79,19 @@ public sealed partial class RobotHeadView
     internal void RefreshCalibratedMotionPermission()
     {
         bool allowed = UsesCalibratedMotion && !CalibratedMotionPaused && !_poseEditEnabled && _urdfDriveEnabled && CalibratedMotionAllowed?.Invoke() != false;
-        if (_lastMotionAllowed != allowed) _motionLastFrame = null;
+        if (_lastMotionAllowed == allowed) return;
+        _motionLastFrame = null;
         _lastMotionAllowed = allowed;
+        if (allowed) RequestCalibratedFrame();
+    }
+
+    private static bool IsMoving(ServoMotionState state) => state.Position != state.Target || state.Velocity != 0;
+    private void RequestCalibratedFrame()
+    {
+        if (IsLoaded && IsVisible &&
+            (_motionChannels.Any(p => UsesCalibratedControl(p.Key) && !_motionDisabled.Contains(p.Key) && IsMoving(p.Value.Motion))
+             || _stepperMotion.Any(p => UsesCalibratedControl(p.Key) && !_motionDisabled.Contains(p.Key) && IsMoving(p.Value))))
+            UrdfRenderLoop.Current.RequestFrame();
     }
     internal void RenderCalibratedMotion(TimeSpan frameTime)
     {
@@ -83,7 +99,11 @@ public sealed partial class RobotHeadView
         double elapsed = _motionLastFrame.HasValue ? (frameTime - _motionLastFrame.Value).TotalSeconds : 0;
         _motionLastFrame = frameTime;
         if (_poseEditEnabled) { _motionChannels.Clear(); _stepperMotion.Clear(); return; }
-        if (_lastMotionAllowed == true) AdvanceCalibratedMotion(elapsed);
+        if (_lastMotionAllowed == true)
+        {
+            AdvanceCalibratedMotion(elapsed);
+            RequestCalibratedFrame();
+        }
     }
     public void ConfigureCalibratedSpeed(ServoNames parent, RobotControls? child, ServoSpeed speed)
     {
@@ -170,6 +190,7 @@ public sealed partial class RobotHeadView
                 _stepperMotion[control] = stepper = new(control == RobotControls.LeftEyePop ? _leftEyePopLogical : _rightEyePopLogical);
             if (!_motionDisabled.Contains(control) || SnapCalibratedMotion) stepper.Target = Math.Clamp(target, 0, 2000);
             if (SnapCalibratedMotion) stepper.Reset(stepper.Target);
+            else if (!CalibratedMotionPaused) RequestCalibratedFrame();
             UpdatePoseStateForChild(parent, control, stepper.Position);
             return stepper.Position;
         }
@@ -192,6 +213,7 @@ public sealed partial class RobotHeadView
         channel.Parent = parent;
         if (!_motionDisabled.Contains(control) || SnapCalibratedMotion) channel.Motion.Target = pulse;
         if (SnapCalibratedMotion) channel.Motion.Reset(pulse);
+        else if (!CalibratedMotionPaused) RequestCalibratedFrame();
         double value = ServoPulseMapping.ToLogical(_servoConfiguration, parent, entry, channel.Motion.Position);
         UpdatePoseStateForChild(parent, control, value);
         return value;

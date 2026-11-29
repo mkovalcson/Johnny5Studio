@@ -59,10 +59,12 @@ public sealed class FollowNeutralMapper
             bool customNeutral=values?.ContainsKey(control.Key)==true;
             bool customInput=input!=null&&input.Get(control.Key)!=FollowInputAdjustment.Default;
             if(!customNeutral&&!customInput){input?.Forget(control.Key);continue;}
-            // Retain the explicit point gesture's straight finger / aligned wrist pose.
+            // Keep a point's straight finger, and a point's or fist's straight wrist pitch, exactly as solved.
+            // Wrist roll keeps its normal neutral and tuning.
             bool left=control.Key.EndsWith("Left",StringComparison.Ordinal),right=control.Key.EndsWith("Right",StringComparison.Ordinal);
-            bool pointing=mirror?(left?raw.Right.Pointing:right&&raw.Left.Pointing):(left?raw.Left.Pointing:right&&raw.Right.Pointing);
-            if(pointing&&(control.Key.StartsWith("B_Wrist",StringComparison.Ordinal)||control.Key.StartsWith("B_Finger",StringComparison.Ordinal)||control.Key.StartsWith("B_Thumb",StringComparison.Ordinal))){input?.Forget(control.Key);continue;}
+            var arm=mirror?(left?raw.Right:right?raw.Left:null):(left?raw.Left:right?raw.Right:null);
+            bool pointing=arm?.Pointing==true,straightWrist=arm?.StraightWrist==true;
+            if(straightWrist&&control.Key.StartsWith("B_WristPitch",StringComparison.Ordinal)||pointing&&(control.Key.StartsWith("B_Finger",StringComparison.Ordinal)||control.Key.StartsWith("B_Thumb",StringComparison.Ordinal))){input?.Forget(control.Key);continue;}
             float baseline=mappedReference.GetValueOrDefault(control.Key,control.Initial);
             float delta=target-baseline;
             if(customInput)delta=input.Shape(control.Key,delta,seconds);

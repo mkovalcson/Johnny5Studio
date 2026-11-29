@@ -18,6 +18,26 @@ internal sealed partial class ViewerWindow
     private long editorSmokeStart=Environment.TickCount64;
     private bool editorReady;
     private Task? editorOpening,editorResources;
+    private static string? FindVrEditorExecutable()
+    {
+        string home=ViewerSettings.Home;
+        string bundle=Path.Combine(home,"Editor","AnimationEditorPlayer.exe");
+        if (File.Exists(Path.Combine(home,"Johnny5VR.portable")))
+            return File.Exists(bundle)?bundle:null;
+
+        if (File.Exists(Path.Combine(home,"Johnny5VR.csproj")))
+        {
+#if DEBUG
+            const string configuration="Debug";
+#else
+            const string configuration="Release";
+#endif
+            string built=Path.GetFullPath(Path.Combine(home,"..","Johnny5VREditor","bin",configuration,"net10.0-windows","AnimationEditorPlayer.exe"));
+            if (File.Exists(built)) return built;
+        }
+        string version=typeof(ViewerWindow).Assembly.GetName().Version!.ToString(3);
+        return new[]{bundle,Path.Combine(home,"packaging","editor-"+version,"AnimationEditorPlayer.exe")}.FirstOrDefault(File.Exists);
+    }
     private Task OpenEditor()=>editorOpening is {IsCompleted:false}?editorOpening:editorOpening=OpenEditorCore();
     private async Task OpenEditorCore()
     {
@@ -31,12 +51,8 @@ internal sealed partial class ViewerWindow
             if(editor==null||editor.Process.HasExited)
             {
                 editor?.Dispose();lastEditorFrame=null;editorResources=null;editorReady=false;
-                string executable=new[]{Path.Combine(ViewerSettings.Home,"Editor","AnimationEditorPlayer.exe"),Path.Combine(ViewerSettings.Home,"packaging","editor-"+ReleaseVersion,"AnimationEditorPlayer.exe")}.FirstOrDefault(File.Exists)
+                string executable=FindVrEditorExecutable()
                     ??throw new FileNotFoundException("This release needs its bundled Editor folder. Extract the complete ZIP.");
-                string editorVersion = System.Diagnostics.FileVersionInfo.GetVersionInfo(
-                    Path.ChangeExtension(executable, ".dll")).ProductVersion ?? "unknown";
-                if (editorVersion != ReleaseVersion)
-                    throw new InvalidOperationException($"VR Player {ReleaseVersion} requires the matching VR Editor. Found {editorVersion}.");
                 editor=new(executable,settings.ConfigFolder);
                 editor.Process.EnableRaisingEvents=true;
                 editor.Process.Exited+=(_,_)=>
@@ -45,14 +61,15 @@ internal sealed partial class ViewerWindow
                     BeginInvoke(new Action(()=>{config.ReadOnly=false;if(browseConfig!=null)browseConfig.Enabled=true;UseStandalone();if(waitingForEditorClose){waitingForEditorClose=false;Close();}}));
                 };
             }
-            player.Stop();effectAudio.Dispose();previewEffects=null;editor.Active=true;editorMode=true;editorReady=false;
+            player.Stop();environmentVideo.Stop();effectAudio.Dispose();previewEffects=null;editor.Active=true;editorMode=true;editorReady=false;
             config.ReadOnly=true;if(browseConfig!=null)browseConfig.Enabled=false;
             status.Text="Preparing VR Editor — loading scene and controls…";
             var opening=editor;long deadline=Environment.TickCount64+180000;
             while(true)
             {
                 if(closing||IsDisposed||!editorMode||!ReferenceEquals(editor,opening))return;
-                if(opening.Process.HasExited)throw new InvalidOperationException("The VR Editor closed before it was ready.");
+                if(opening.Process.HasExited)throw new InvalidOperationException($"The VR Editor closed before it was ready (exit code {opening.Process.ExitCode}). See Diagnostics/editor.log for its startup error.");
+                if(opening.Failure is {} connectionFailure)throw new IOException("The VR Editor connection failed during startup: "+connectionFailure.Message,connectionFailure);
                 if(Environment.TickCount64>deadline)throw new TimeoutException("The VR Editor is still preparing. Check its desktop window for a loading error or dialog, then try opening it again.");
                 // PumpEditor uploads complete scene assets while normal VR rendering continues.
                 if(lastEditorFrame is {Nodes.Length:>0,Pose: {Handles.Length:>0,AppearanceBusy:false} pose}&&renderer?.Live==true)
@@ -68,13 +85,16 @@ internal sealed partial class ViewerWindow
             }
             editorReady=true;
             vr?.AttachEditor(editor.Process.Id,editor.Command,editor.Navigate,()=>editor.Desktop,editor.Pose,editor.Motion,editor.Config,editor.Recording);BuildVrHome();
+            if(vr!=null){vr.BodyMotion.Send=RouteBodyMotion;vr.BodyMotion.SendRecording=RouteBodyRecording;}
             status.Text="VR editing · Trigger-grab the top bar to move, or corners to resize. Trigger clicks; B right-clicks. Right stick pans/zooms timelines or scrolls panels. A opens the menu.";
         }
         catch(Exception ex){editorReady=false;if(editorMode)UseStandalone();Fail(ex);}
     }
     private void CheckEditorSmoke()
     {
+        if(editorSmokeDone)return;
         if(Environment.TickCount64-editorSmokeStart>150000)throw new InvalidOperationException("Timed out waiting for the VR editor scene.");
+        if(!editorReady)return;
         if(editorFrames>=5&&!editorCommandChecked){editorCommandChecked=true;editor!.Command(VrEditorCommand.Stop);}
         if(editorSmokePhase==0&&editorFrames>=8&&lastEditorFrame?.Pose is {} pose)
         {
@@ -132,7 +152,9 @@ internal sealed partial class ViewerWindow
                 File.WriteAllText(Path.Combine(Diagnostics.Folder,"body-recording-bridge-check.txt"),"PASS: recording start, motion samples, stop/review and discard traversed the real viewer/editor pipe without editing the sequence.");poseSmokePhase=11;
             }
         }
-        if(editorSmokePhase==0&&editorFrames>=15&&poseSmokePhase==11)
+        if(editorSmokePhase==0&&poseSmokePhase==11){poseSmokePhase=100;_=CheckBufferedBridge();return;}
+        if(poseSmokePhase==100)return;
+        if(editorSmokePhase==0&&editorFrames>=15&&poseSmokePhase==12)
         {
             if(lastEditorFrame?.Status.Contains("VR: Stop")!=true)throw new InvalidOperationException("VR toolbar command did not reach the editor.");
             editorSmokePhase=1;UseStandalone();_=ResumeEditorSmoke();return;
@@ -170,13 +192,14 @@ internal sealed partial class ViewerWindow
     private void PumpEditor()
     {
         if(editor==null)return;
+        if(bufferedPreparing||bufferedTake!=null||bufferedTransferring){if(bufferedTake?.Armed==true)RenderBufferedPose();return;}
         if(editor.Process.HasExited){UseStandalone();return;}
         // Only the VR workspace panel (and the editor smoke check) shows editor window images.
         editor.FollowActive=vr?.BodyMotion.Following==true;editor.UseFollowBackdrop=settings.UseEditorFollowBackdrop;
         editor.DesktopWanted=!editorReady||editorSmoke||vr?.EditorPanel?.Visible==true;
         // Pieces glide between scene updates only while following (see Renderer.SmoothLive).
         renderer!.SmoothLive=editor.FollowActive;
-        if(editor.Take() is {} frame){lastEditorFrame=frame;var applyStart=BridgeTiming.Start();renderer.ApplyLive(frame,settings);BridgeTiming.Stop(BridgeTiming.Section.ApplyLive,applyStart);editor.ReportApply(System.Diagnostics.Stopwatch.GetElapsedTime(applyStart).TotalMilliseconds);editorFrames++;}
+        if(editor.Take() is {} frame&&(editorReady||EditorConnection.StartupSceneReady(frame))){lastEditorFrame=frame;var applyStart=BridgeTiming.Start();renderer.ApplyLive(frame,settings);BridgeTiming.Stop(BridgeTiming.Section.ApplyLive,applyStart);editor.ReportApply(System.Diagnostics.Stopwatch.GetElapsedTime(applyStart).TotalMilliseconds);editorFrames++;}
         renderer.AdvanceLive();
         playbackStatus.Text=editor.Status;
         if(lastEditorFrame?.Pose is {} selectionsPose)UpdateFollowSelections(selectionsPose);
@@ -205,3 +228,4 @@ internal sealed partial class ViewerWindow
         else if(vr!=null){vr.RobotPose.Enabled=false;status.Text="Could not start robot posing. Check editor status.";}
     }
 }
+

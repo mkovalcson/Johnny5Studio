@@ -81,7 +81,10 @@ public sealed partial class RobotHeadView
     }
     private void ApplyRenderAppearance()
     {
+        RequestSceneFrame(this, EventArgs.Empty);
         var rendering = _urdfConfiguration.Rendering ??= new(); rendering.Normalize();
+        UpdateContinuousRendering();
+        _scene?.SetBodySurfaceSmoothing(rendering.SmoothCurvedBodySurfaces);
         RequestRenderWeathering(rendering);
         ApplyAccessoryDefault();
         var profile = rendering.Profile(ActiveRenderer);

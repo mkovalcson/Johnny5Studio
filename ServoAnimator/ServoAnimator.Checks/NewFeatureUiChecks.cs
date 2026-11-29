@@ -49,15 +49,40 @@ internal static partial class Program
         string temporary = Path.Combine(Path.GetTempPath(), "Johnny5 UI " + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(temporary);
         try
         {
-            var recorder = new ControllerRecordingWindow(0, temporary);
+            var folders = new FolderSettings();
+            var recorder = new ControllerRecordingWindow(0, temporary, folders: folders);
             var recordAudio = (CheckBox)typeof(ControllerRecordingWindow).GetField("_recordAudio", flags).GetValue(recorder);
             var convert = (CheckBox)typeof(ControllerRecordingWindow).GetField("_convertVoice", flags).GetValue(recorder);
             Check(!convert.IsEnabled, "Voice conversion unavailable until audio recording is selected");
             recordAudio.IsChecked = convert.IsChecked = true;
-            Check(convert.IsEnabled, "Record Audio enables conversion option");
+            Check(convert.IsEnabled && recorder.VoiceSettings == new ApplioVoiceSettings(), "Record Audio enables conversion with the original voice defaults");
+            var panelPaths = (ApplioSettingsPanel)typeof(ControllerRecordingWindow).GetField("_voicePaths", flags).GetValue(recorder);
+            Check(panelPaths.Visibility == Visibility.Visible && Equals(panelPaths.Header, "Applio Configuration"), "Checking voice conversion shows Applio Configuration");
+            string applio = Path.Combine(temporary, "Alternative Applio");
+            string modelFolder = Path.Combine(applio, "logs", "Test Voice");
+            Directory.CreateDirectory(modelFolder);
+            Directory.CreateDirectory(Path.Combine(applio, "logs", "Other Model"));
+            foreach (string file in new[] { "voice.pth", "selected.index", "another.index", "notes.txt" })
+                File.WriteAllText(Path.Combine(modelFolder, file), "");
+            folders.ApplioFolder = applio;
+            panelPaths.SetSettings(new ApplioVoiceSettings { Model = "", Index = "" });
+            ComboBox Choice(string name) => (ComboBox)typeof(ApplioSettingsPanel).GetField(name, flags).GetValue(panelPaths);
+            Check(Choice("_voiceModelFolder").Items.Count == 2, "Applio lists folders in logs");
+            Choice("_voiceModelFolder").SelectedItem = "Test Voice";
+            Check(Choice("_voiceModel").Items.Count == 1 && Choice("_voiceIndex").Items.Count == 2, "Folder lists only model and index files of the correct types");
+            Choice("_voiceIndex").SelectedItem = "selected.index";
+            var pitch = (Slider)typeof(ApplioSettingsPanel).GetField("_voicePitch", flags).GetValue(panelPaths);
+            Check(pitch.Minimum == -24 && pitch.Maximum == 24 && pitch.Value == 0 && pitch.IsSnapToTickEnabled,
+                "Pitch starts at zero and offers whole semitones from -24 to 24");
+            pitch.Value = 8;
+            convert.IsChecked = false;
+            Check(panelPaths.Visibility == Visibility.Collapsed, "Unchecking voice conversion hides its configuration");
+            convert.IsChecked = true;
             typeof(ControllerRecordingWindow).GetMethod("SaveRecordingSettings", flags).Invoke(recorder, null);
-            var restored = new ControllerRecordingWindow(0, temporary);
-            Check(restored.RecordAudio && restored.AutomaticallyConvertVoice, "Conversion choice is restored in recording window");
+            var restored = new ControllerRecordingWindow(0, temporary, folders: folders);
+            Check(restored.RecordAudio && restored.AutomaticallyConvertVoice && restored.VoiceSettings == recorder.VoiceSettings &&
+                restored.VoiceSettings == new ApplioVoiceSettings { Model = @"logs\Test Voice\voice.pth", Index = @"logs\Test Voice\selected.index", Pitch = 8 },
+                "Conversion choices are restored in the recording window");
             var configuration = new UrdfConfigWindow(UrdfConfiguration.CreateDefault(), ServoConfiguration.CreateDefault(), (_, _) => { }, (_, _, _) => { }, () => { }, temporary);
             var body = (StackPanel)configuration.FindName("BodyControlsPanel");
             var cards = body.Children.OfType<Grid>().Single().Children.OfType<Border>().ToArray();

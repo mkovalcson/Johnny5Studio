@@ -31,13 +31,32 @@ HEAD_ROOT = "head_offset_link"          # head_link (LED mouth) and everything a
 # one of them (Toolbox Swap), so they fall together: whichever is visible tumbles naturally, and the
 # hidden one never knocks anything about as an invisible separate body.
 TOGETHER = [["body_laser_head_link", "body_laser_toolbox_link"]]
-FLOOR_Z = -1.0774
+FLOOR_Z = -1.0774                        # replaced by the model's lowest point at rest (see main)
 FPS = 30
 SHUDDER_S = 0.5
 FALL_S = 3.0
 PHYSICS_HZ = 240
 SHELL_M = 0.003                          # large closed parts are treated as 3 mm shells
 SEED = 5
+HULL_DIRECTIONS = 2000                   # collision hulls keep each piece's extreme point in this many directions
+
+
+def sphere_directions(n):
+    """Evenly spread unit vectors (Fibonacci sphere)."""
+    i = np.arange(n) + 0.5; phi = np.arccos(1 - 2 * i / n); th = math.pi * (1 + 5 ** 0.5) * i
+    return np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], 1)
+
+
+def extreme_points(p, n=HULL_DIRECTIONS):
+    """The points of p that are farthest along n spread directions: a close fit of p's convex hull
+    (at most about 0.1% of the piece's size inside it), so a resting piece cannot sink into the floor."""
+    if len(p) <= n: return p
+    D = sphere_directions(n); best = np.full(n, -np.inf); idx = np.zeros(n, int)
+    for start in range(0, len(p), 20000):
+        d = p[start:start + 20000] @ D.T; k = d.argmax(0); v = d[k, np.arange(n)]
+        better = v > best; best[better] = v[better]; idx[better] = start + k[better]
+    keep = set(idx.tolist()) | set(np.argmin(p, 0).tolist()) | set(np.argmax(p, 0).tolist())
+    return p[sorted(keep)]
 
 
 # ---------------------------------------------------------------- URDF geometry
@@ -162,7 +181,7 @@ class Model:
 
 # ---------------------------------------------------------------- pieces
 class Piece:
-    def __init__(self, name, links, model):
+    def __init__(self, name, links, model, extra_models=()):
         self.name, self.links = name, links
         self.frame = model.world(links[0])                       # piece frame = its first link's frame
         inv = np.linalg.inv(self.frame)
@@ -176,25 +195,29 @@ class Piece:
                 pts.append(t.reshape(-1, 3))
         self.has_geometry = bool(pts)
         if not pts: return
-        p = np.unique(np.round(np.vstack(pts), 5), axis=0)
-        if len(p) > 1500:                                        # keep the extremes, thin the rest
-            keep = set(np.argmin(p, 0)) | set(np.argmax(p, 0))
-            keep |= set(np.random.default_rng(SEED).choice(len(p), 1500, replace=False))
-            p = p[sorted(keep)]
+        # Other models of the same robot (same links, different meshes) play this clip too:
+        # their geometry joins the hull, so no model's version of a part goes through the floor.
+        for other in extra_models:
+            for l in links:
+                if l not in other.link_el: continue
+                L = inv @ other.world(l)
+                for t, _, _ in other.visuals(l):
+                    pts.append((np.einsum("ij,nkj->nki", L[:3, :3], t) + L[:3, 3]).reshape(-1, 3))
+        p = extreme_points(np.unique(np.round(np.vstack(pts), 5), axis=0))
         self.centroid = (p.min(0) + p.max(0)) / 2
         self.hull = p - self.centroid
         self.mass = max(self.mass, 0.002)
 
 
-def build_pieces(model):
+def build_pieces(model, extra_models=()):
     head = set(model.subtree(HEAD_ROOT))
     together = [[l for l in group if l in model.link_el] for group in TOGETHER]
     together = [group for group in together if group]
     grouped = {l for group in together for l in group}
     order = [l for l in model.link_el if l not in head and l not in grouped]
-    pieces = [Piece("head", [HEAD_ROOT] + [l for l in model.subtree(HEAD_ROOT) if l != HEAD_ROOT], model)]
-    pieces += [Piece(group[0], group, model) for group in together]
-    pieces += [Piece(l, [l], model) for l in order]
+    pieces = [Piece("head", [HEAD_ROOT] + [l for l in model.subtree(HEAD_ROOT) if l != HEAD_ROOT], model, extra_models)]
+    pieces += [Piece(group[0], group, model, extra_models) for group in together]
+    pieces += [Piece(l, [l], model, extra_models) for l in order]
     return [p for p in pieces if p.has_geometry]
 
 
@@ -288,6 +311,20 @@ def simulate(pieces, head_track=None):
     return frames, n_shudder
 
 
+def keep_above_floor(pieces, frames):
+    """Lift any piece whose hull dips below the floor in a frame (resting contact, the replayed
+    head path), so no part is ever shown under the floor. Returns (pieces lifted, deepest in m)."""
+    lifted, deepest = set(), 0.0
+    for frame in frames:
+        for i, p in enumerate(pieces):
+            c, q = frame[i]
+            low = (mat_from_quat(q) @ p.hull.T)[2].min() + c[2]
+            if low < FLOOR_Z:
+                depth = FLOOR_Z - low; deepest = max(deepest, depth); lifted.add(i)
+                frame[i] = (c + np.array([0.0, 0.0, depth]), q)
+    return len(lifted), deepest
+
+
 def slerp(q0, q1, t):
     q0, q1 = np.array(q0, float), np.array(q1, float)
     if q0 @ q1 < 0: q1 = -q1
@@ -304,11 +341,20 @@ def head_track_from(path, piece, n_frames):
     link = next(l for l in piece.links if l in tracks)
     def T(p):
         M = np.eye(4); M[:3, :3] = mat_from_quat(p[3:]); M[:3, 3] = p[:3]; return M
-    com_rest = np.eye(4); com_rest[:3, :3] = piece.frame[:3, :3]; com_rest[:3, 3] = piece.frame[:3, :3] @ piece.centroid + piece.frame[:3, 3]
-    offset = np.linalg.inv(T(tracks[link][0])) @ com_rest
+    # The head follows the recorded link path exactly, so it lands just as it did when the path was
+    # recorded. If the model's head now rests somewhere else (a taller neck, say), the difference is
+    # eased out over the shudder and the first part of the fall instead of being carried all the way
+    # down, where it would leave the head hovering above the floor or sunk into it.
+    piece_link = piece.local[link]                      # link frame relative to the piece frame
+    com_in_link = np.linalg.inv(piece_link) @ np.append(piece.centroid, 1.0)
+    rest_link = piece.frame @ piece_link
+    shift = rest_link[:3, 3] - tracks[link][0][:3]
+    settle = round((SHUDDER_S + 0.6) * FPS)
     out = []
-    for p in tracks[link]:
-        M = T(p) @ offset; out.append((M[:3, 3], np.array(quat_from_mat(M[:3, :3]))))
+    for f, p in enumerate(tracks[link]):
+        M = T(p); s = min(1.0, f / settle); s = s * s * (3 - 2 * s)
+        if f == 0: M[:3, :3] = rest_link[:3, :3]
+        out.append((M[:3, :3] @ com_in_link[:3] + M[:3, 3] + (1 - s) * shift, np.array(quat_from_mat(M[:3, :3]))))
     return out
 
 
@@ -395,13 +441,23 @@ def main():
     ap.add_argument("--urdf", default=os.path.join(MODEL_DIR, "johnny5_head.urdf"))
     ap.add_argument("--out", default=os.path.join(MODEL_DIR, "Meshes", "Body", "FallApart", "fall_apart.json"))
     ap.add_argument("--no-preview", action="store_true")
+    ap.add_argument("--floor", type=float, help="floor height in the root frame (default: the model's lowest point at rest, "
+                    "which is where the editors and the VR Player put the floor)")
+    ap.add_argument("--also", action="append", default=[], metavar="URDF",
+                    help="another model of the same robot (same links) that plays this clip; its meshes join the collision hulls")
     ap.add_argument("--head-track", default=os.path.join(HERE, "fall_apart_head_track.json"),
                     help="clip (or head track file) whose head path the head replays; 'none' to let it fall freely")
     a = ap.parse_args()
     t0 = time.time()
     model = Model(a.urdf)
-    pieces = build_pieces(model)
+    extra = [Model(u) for u in a.also]
+    for other in extra:
+        if set(other.link_el) != set(model.link_el) or any(not np.allclose(other.world(l), model.world(l), atol=1e-6) for l in model.link_el):
+            sys.exit(f"{other.urdf} does not have the same links and joint frames as {model.urdf}")
+    pieces = build_pieces(model, extra)
     lowest = min((p.frame[:3, :3] @ (p.hull + p.centroid).T).T.min(0)[2] + p.frame[2, 3] for p in pieces)
+    global FLOOR_Z
+    FLOOR_Z = a.floor if a.floor is not None else round(float(lowest), 4)
     print(f"{len(pieces)} pieces, total mass {sum(p.mass for p in pieces):.1f} kg, head {pieces[0].mass:.2f} kg "
           f"({len(pieces[0].links)} links), lowest point z={lowest:.4f} m (floor {FLOOR_Z})")
     head_track = None
@@ -409,6 +465,8 @@ def main():
         head_track = head_track_from(a.head_track, pieces[0], round(SHUDDER_S * FPS) + round(FALL_S * FPS))
         print("head replays its path from", a.head_track)
     frames, n_shudder = simulate(pieces, head_track)
+    count, deepest = keep_above_floor(pieces, frames)
+    print(f"lifted {count} pieces out of the floor (deepest {deepest * 1000:.1f} mm)")
     poses = link_poses(pieces, frames)
     write_manifest(a.out, model, pieces, poses, len(frames), n_shudder)
     if not a.no_preview:

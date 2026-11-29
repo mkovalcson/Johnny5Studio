@@ -1,4 +1,6 @@
-﻿# Build a scene and animate the robot
+> Sequence defaults are now edited in **Sequence Setup**. Background and scene cues on the timeline take over at their own times. Scene presets never choose a robot model. See [Sequence setup and scene presets](SequenceSetup.md).
+
+# Build a scene and animate the robot
 
 Stop timeline playback completely before opening Help.
 

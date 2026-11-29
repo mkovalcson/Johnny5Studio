@@ -17,6 +17,9 @@ internal static class UrdfPropPlaybackChecks
             File.WriteAllText(Path.Combine(scratch,"scene.json"),System.Text.Json.JsonSerializer.Serialize(new BackgroundLibraryItem{Name="Prop test",Settings=background}));
             var scene=PlaybackLibrary.Scene(scratch,"scene.json",settings.Robot,settings.Backdrop);
             if(scene.Stage?.Props?.Single()!=placement)throw new InvalidOperationException("Saved scene did not carry its prop placement to the player.");
+            var choice=PlaybackLibrary.Scene(scratch,"scene.json",settings.Robot,settings.Backdrop,"chosen-robot.urdf","chosen-stage.urdf");
+            if(choice.Robot!="chosen-robot.urdf"||choice.Backdrop!="chosen-stage.urdf"||choice.Stage?.ModelFile!="chosen-stage.urdf"||choice.Stage.Props.Single()!=placement)
+                throw new InvalidOperationException("Sequence model choices must override saved-scene models while retaining props.");
             var empty=new UrdfReader().Load(settings);
             settings.PlaybackStage=scene.Stage;
             var full=new UrdfReader().Load(settings);
@@ -25,7 +28,11 @@ internal static class UrdfPropPlaybackChecks
                 throw new InvalidOperationException("Standalone VR did not render the prop at its saved floor-relative position and yaw.");
             var stageFloor=full.Opaque.Skip(empty.Opaque.Length-36).Take(36).Max(p=>p.Position.Y);
             if(Math.Abs(stageFloor)>.001f)throw new InvalidOperationException("The detected floor did not align with the VR standing origin.");
-            Console.WriteLine("PASS: 3 standalone VR checks for saved prop placement, rendered geometry and detected floor alignment.");
+            stage.Props=[placement with {KeepOnFloor=true,Height=8,Scale=1.4,Pitch=20}];
+            settings.PlaybackStage=stage;
+            var floorProp=new UrdfReader().Load(settings).Opaque.Skip(empty.Opaque.Length).ToArray();
+            if(Math.Abs(floorProp.Min(p=>p.Position.Y))>.001f)throw new InvalidOperationException("Floor-locked VR prop did not rest on the floor after rotation and scale.");
+            Console.WriteLine("PASS: 5 standalone VR checks for saved prop placement, rendered geometry and detected floor alignment.");
         }
         finally
         {

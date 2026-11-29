@@ -32,11 +32,18 @@ The Sequence bar shows **Audio +seconds** beside the cursor time: elapsed timeli
 
 ## Automatic Johnny 5 voice conversion
 
-Enable **Automatically Convert Voice when Recording Finishes** under Record Audio to convert a retained take. This setting is remembered. Conversion starts only after **Keep Take**, after the WAV has been finalized; stopping or replaying a take does not start conversion, and discarded takes are not converted.
+Enable **Automatically Convert Voice when Recording Finishes and you select "Keep Take"** under Record Audio to convert a retained take. This setting is remembered. Conversion starts only after **Keep Take**, after the WAV has been finalized; stopping or replaying a take does not start conversion, and discarded takes are not converted.
 
-The editor runs its bundled `Scripts/ConvertOneFileToJohnny5.bat` in the background with the recorded WAV as its argument and `J5_NOPAUSE=1`. The supplied script requires Applio at `X:\Johnny5\Applio` and its ShortCircuit1 model/index; adjust the bundled script if these locations change. Success requires a zero exit code and a readable, nonempty sibling `SequenceName_Take1_j5.wav`. The Play command is then changed to that file at its original timeline position. The lower-right status area reports **Converted File {filename} is ready to play.** Save the sequence normally to persist the changed command.
+The checkbox opens **Applio Configuration** directly below it. Set the installation in **Config → Set Paths…** or browse from this panel to update the same Applio folder setting. Choose a folder under Applio's logs and select its .pth voice model and .index file. The model and index default to ShortCircuit1. Pitch ranges from −24 to +24 semitones and defaults to 0.
 
-The original WAV is retained. Failure leaves the Play command pointing to the original recording and reports the error in the status area. Conversion does not overwrite an existing `_j5.wav`. Because of the batch file's shell expansion, folder/sequence names containing shell characters such as `&`, `%`, or `!` are rejected with a status message. Conversions run one at a time. If you switch sequences, undo the take, or replace its Play command while conversion is running, the converted file remains available but the editor does not rewrite another command or an inactive sequence. Replacing the audio reference is a separate undoable edit.
+The editor runs Applio in the background without requiring its browser window. When conversion succeeds, the Play cue automatically switches to the converted WAV at the same timeline position. The original stays on disk. Save the sequence to store the two audio references and the model, index and pitch used. A failed conversion leaves the active cue unchanged.
+
+## Compare or redo a voice conversion
+
+Right-click an audio handle and choose **Convert Voice with Applio…**. The dialog starts with the recording defaults or the settings used for the cue's previous conversion. It always reconverts from the original when that source is recorded in the sequence. An older _j5 WAV can use its original sibling WAV if present. Earlier files without conversion metadata use the current recording defaults.
+
+After conversion, play the original and the new WAV, then choose **Use original** or **Use converted**. Choosing either keeps both references and the conversion settings. Closing the dialog leaves the cue unchanged. Each new result has its own file if a converted file already exists. Movie and Sequence ZIPs include both referenced audio versions.
+
 
 ## Replace processed speech
 

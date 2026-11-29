@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 namespace Johnny5VR;
 internal sealed partial class ViewerWindow
 {
@@ -88,7 +88,7 @@ internal sealed partial class ViewerWindow
         pose["servo:URDFStageX"]=(Value("URDFStageX")+200/rig.GameScale,0,"URDFStageX");
         var travel=arcadeIntroTravel?.At(arcadeIntro.Position)??default;
         rig.GameLaserElevation=null;rig.SetEffects(arcadeIntro.Effects,arcadeIntro.Position);rig.Apply(pose,travel);
-        effectAudio.Step(arcadeIntro.Effects,arcadeIntro.Position,arcadeIntro.Running,rig.LaserVisible,settings.ConfigFolder);
+        effectAudio.Step(arcadeIntro.Effects,arcadeIntro.Position,arcadeIntro.Running,rig.LaserVisible,settings.ConfigFolder,arcadeIntro.Epoch);
         arcadeLastIntroPose=new(pose);arcadeLastIntroPose["servo:URDFStageX"]=(Value("URDFStageX")+travel.X*100,0,"URDFStageX");arcadeLastIntroPose["servo:URDFStageY"]=(Value("URDFStageY")+travel.Y*100,0,"URDFStageY");
         if(arcadeIntroStarted&&arcadeIntro.Position>=(arcadeIntro.Current?.Duration??0))FinishArcadeIntroduction();
     }

@@ -50,7 +50,14 @@ internal static partial class PrimitiveMeshes
 
     internal static MeshGeometry3D SmoothSurfaceNormals(MeshGeometry3D source, double creaseDegrees = 35)
     {
-        var mesh = source.Clone();
+        var mesh = source.IsFrozen
+            ? new MeshGeometry3D
+            {
+                Positions = source.Positions,
+                TriangleIndices = source.TriangleIndices,
+                TextureCoordinates = source.TextureCoordinates
+            }
+            : source.Clone();
         var positions = mesh.Positions;
         var indices = mesh.TriangleIndices;
         var faceNormals = new Vector3D[indices.Count / 3];
@@ -102,6 +109,12 @@ internal static partial class PrimitiveMeshes
             if (sum.LengthSquared > 1e-24) { sum.Normalize(); normals[vertex] = sum; }
             else normals[vertex] = normal;
         }
+        // Flat or already-smooth surfaces can keep their existing buffers.
+        if (source.IsFrozen && source.Normals.Count == normals.Count &&
+            Enumerable.Range(0, normals.Count).All(i =>
+                Vector3D.DotProduct(source.Normals[i], normals[i]) >= 0.999999))
+            return source;
+
         mesh.Normals = normals;
         mesh.Freeze(); return mesh;
     }

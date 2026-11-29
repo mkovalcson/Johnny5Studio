@@ -46,7 +46,6 @@ $projectFolder = Join-Path $softwareRoot 'ServoAnimator'
 $projectFile = Join-Path $projectFolder 'ServoAnimator.csproj'
 $configFolder = Join-Path (Split-Path $softwareRoot -Parent) 'Config'
 if (-not (Test-Path -LiteralPath $configFolder -PathType Container)) { $configFolder = Join-Path $softwareRoot 'Config' }
-if (-not (Test-Path -LiteralPath $configFolder -PathType Container)) { $configFolder = Join-Path (Split-Path $softwareRoot -Parent) 'ConfigTemplate' }
 $studioRoot = Split-Path $softwareRoot -Parent
 $deployParent = Join-Path $studioRoot 'Releases\Desktop\Current'
 $stagingParent = Join-Path $softwareRoot 'DevelopmentArtifacts\Packaging'
@@ -213,8 +212,6 @@ try {
         Assert-RequiredPath -Path $trackingSource -Description 'Face tracking runtime file'
         Copy-Item -LiteralPath $trackingSource -Destination $trackingTarget -Force
     }
-    $publishedVersion = (Get-Item -LiteralPath (Join-Path $stagedApp 'AnimationEditorPlayer.dll')).VersionInfo.ProductVersion
-    [IO.File]::WriteAllText((Join-Path $trackingTarget 'STUDIO_VERSION.txt'), $publishedVersion + [Environment]::NewLine)
     Copy-Item -LiteralPath (Join-Path $softwareRoot 'README.md') -Destination (Join-Path $stagedApp 'FaceTracking-README.md') -Force
 
     # Validate the content needed for a runnable deployment before touching

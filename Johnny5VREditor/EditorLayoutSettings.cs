@@ -45,6 +45,7 @@ namespace ServoAnimator
         public int TimelineLayoutDefaultsVersion { get; set; }
         public bool HardwarePanelCollapsed { get; set; }
         public bool MovieTimelineCollapsed { get; set; }
+        public bool SplineLegendVisible { get; set; }
 
         // Legacy JSON name retained: this column now contains Commands.
         public GridLengthSetting ServoEditorColumn { get; set; } = new() { Value = 1, Unit = nameof(GridUnitType.Star) };

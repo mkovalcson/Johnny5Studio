@@ -79,6 +79,7 @@ public partial class MainWindow
         _startupEditorLayout = null;
         SetHardwarePanelCollapsed(false);
         SetMovieTimelineCollapsed(false);
+        SetSplineLegendVisible(false);
         _lastDockedServoColumnWidth = new GridLength(1, GridUnitType.Star);
         _lastDockedUrdfColumnWidth = new GridLength(1, GridUnitType.Star);
         if (!_urdfUndocked)

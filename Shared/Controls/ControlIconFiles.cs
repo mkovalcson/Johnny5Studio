@@ -69,6 +69,8 @@ public static class ControlIconFiles
             [ServoNames.B_WristRollRight] = "B_WristRollRight.png",
             [ServoNames.FallApart] = "Fall-Apart.png",
             [ServoNames.LoadBackdrop] = "Load-Backdrop.png",
+            [ServoNames.URDFProp] = "Load-Backdrop.png",
+            [ServoNames.URDFBackground] = "Load-Backdrop.png",
             [ServoNames.TrackForward] = "Track-Forward.png",
             [ServoNames.TvShow] = "TV-Show.png",
             [ServoNames.VideoClip] = "TV-Show.png",

@@ -13,6 +13,8 @@ internal sealed class UrdfPropLibraryWindow : Window
     private readonly ListBox placed=new(){MinHeight=125};
     private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,4)};
     private readonly TextBox[] fields=new TextBox[7];
+    private readonly ComboBox placementType=new(){ItemsSource=Enum.GetValues<UrdfPropPlacementType>()};
+    private readonly CheckBox keepFloor=new(){Content="Keep on floor"};
     internal UrdfPropLibraryWindow(string root, UrdfStageSettings stage)
     {
         this.root=root;Placements=new(stage?.Props??new());
@@ -42,7 +44,7 @@ internal sealed class UrdfPropLibraryWindow : Window
                 UpdateSelected();
                 if(Placements.Count>=128)throw new InvalidOperationException("The stage already has 128 props.");
                 if(library.SelectedItem is not UrdfPropEntry entry)throw new InvalidOperationException("Choose a library model first.");
-                Placements.Add(new(entry.ModelFile,.6,.45));RefreshPlaced(Placements.Count-1);
+                Placements.Add(UrdfPropPlacement.FromLibrary(root,entry.ModelFile) with {X=.6,Y=.45});RefreshPlaced(Placements.Count-1);
             });
             panel.Children.Add(new TextBlock{Text="Placed props",FontWeight=FontWeights.SemiBold});
             panel.Children.Add(placed);
@@ -54,7 +56,10 @@ internal sealed class UrdfPropLibraryWindow : Window
                 column.Children.Add(new TextBlock{Text=labels[i]});
                 fields[i]=new TextBox{Width=70};column.Children.Add(fields[i]);form.Children.Add(column);
             }
+            panel.Children.Add(placementType);panel.Children.Add(keepFloor);
+            placementType.SelectionChanged+=(_,_)=>{if(placementType.IsKeyboardFocusWithin)keepFloor.IsChecked=placementType.SelectedItem is UrdfPropPlacementType.FloorStanding;};
             var actions=new WrapPanel();panel.Children.Add(actions);
+            Button(actions,"Save model defaults",()=>{UpdateSelected();if(placed.SelectedIndex<0)return;var p=Placements[placed.SelectedIndex];new UrdfPropDefaults{PlacementType=p.PlacementType??UrdfPropPlacementType.Movable,KeepOnFloor=p.KeepOnFloor==true,FloorContactZ=p.FloorContactZ}.Save(root,p.ModelFile);status.Text="Saved placement defaults for this model.";});
             Button(actions,"Update placement",()=>{int index=placed.SelectedIndex;UpdateSelected();RefreshPlaced(index);});
             Button(actions,"Remove from stage",()=>{int index=placed.SelectedIndex;if(index<0)return;Placements.RemoveAt(index);RefreshPlaced(Math.Min(index,Placements.Count-1));});
             placed.SelectionChanged+=(_,_)=>LoadSelected();
@@ -83,6 +88,9 @@ internal sealed class UrdfPropLibraryWindow : Window
     private void LoadSelected()
     {
         int i=placed.SelectedIndex;var p=i<0?null:Placements[i];
+        placementType.SelectedItem=p?.PlacementType??(p==null?UrdfPropPlacementType.Movable:UrdfPropDefaults.Read(root,p.ModelFile).PlacementType);
+        keepFloor.IsChecked=p?.KeepOnFloor??(p!=null&&UrdfPropDefaults.Read(root,p.ModelFile).KeepOnFloor);
+        if(p!=null)fields[2].ToolTip="Ignored while Keep on floor is checked.";
         double[] values=p==null?[0,0,0,0,0,0,1]:[p.X,p.Y,p.Height,p.Yaw,p.Pitch,p.Roll,p.Scale];
         for(int n=0;n<fields.Length;n++){fields[n].IsEnabled=p!=null;fields[n].Text=values[n].ToString("G",CultureInfo.CurrentCulture);}
     }
@@ -90,6 +98,6 @@ internal sealed class UrdfPropLibraryWindow : Window
     {
         int i=placed.SelectedIndex;if(i<0)return;
         var v=fields.Select(f=>double.TryParse(f.Text,NumberStyles.Float,CultureInfo.CurrentCulture,out double n)?n:double.NaN).ToArray();
-        var p=new UrdfPropPlacement(Placements[i].ModelFile,v[0],v[1],v[2],v[3],v[4],v[5],v[6]);p.Resolve(root);Placements[i]=p;
+        var p=Placements[i] with {X=v[0],Y=v[1],Height=v[2],Yaw=v[3],Pitch=v[4],Roll=v[5],Scale=v[6],PlacementType=(UrdfPropPlacementType)(placementType.SelectedItem??UrdfPropPlacementType.Movable),KeepOnFloor=keepFloor.IsChecked==true};p.Resolve(root);Placements[i]=p;
     }
 }

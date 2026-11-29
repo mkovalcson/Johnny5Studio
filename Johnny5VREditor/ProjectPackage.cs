@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -193,6 +193,9 @@ internal static partial class ProjectPackage
             string audio = Text(json, "audioFilePath"); if (string.IsNullOrWhiteSpace(audio)) audio = Text(json, "audioFile");
             if (!string.IsNullOrWhiteSpace(audio)) { string path = Asset(audio, file, "Library/Audio", true); Set(json, "audioFilePath", path); Set(json, "audioFile", Path.GetFileName(path)); }
             string scene = Text(json, "urdfBackgroundFile"); if (!string.IsNullOrWhiteSpace(scene)) Set(json, "urdfBackgroundFile", Scene(Resolve(scene, file)));
+            foreach (string field in new[] { "urdfRobotModelFile", "urdfSceneryModelFile" })
+                if (!string.IsNullOrWhiteSpace(Text(json, field))) Set(json, field, ModelReference(Text(json, field), file));
+            if(Get(json,"urdfSequenceSetup") is JsonObject starting) Backdrop(starting,file);
             Commands(commands, file);
             // The audioFiles header contains names, not playable file references.
             var names = new List<string>(); if (!string.IsNullOrWhiteSpace(audio)) names.Add(Text(json, "audioFile"));
@@ -206,11 +209,31 @@ internal static partial class ProjectPackage
             {
                 if (Get(Get(command, "audioTrim") as JsonObject, "HiddenCommands") is JsonArray hidden) Commands(hidden, owner);
                 string servo = Text(command, "servo");
+                if (servo.Equals("Play", StringComparison.OrdinalIgnoreCase) &&
+                    Get(command, "voiceConversion") is JsonObject conversion)
+                {
+                    foreach (string key in new[] { "sourcePath", "convertedPath" })
+                    {
+                        string path = Text(conversion, key);
+                        if (!string.IsNullOrWhiteSpace(path))
+                            Set(conversion, key, Asset(path, owner, "Library/Audio", true));
+                    }
+                }
+                if (servo.Equals("URDFProp", StringComparison.OrdinalIgnoreCase))
+                {
+                    var propSettings = JsonNode.Parse(Text(command, "value")) as JsonObject ?? throw new InvalidDataException("Invalid prop command.");
+                    if (Get(propSettings, "Props") is JsonArray props)
+                        foreach (var prop in props.OfType<JsonObject>())
+                            if (Get(prop, "Placement") is JsonObject placement)
+                                Set(placement, "ModelFile", ModelReference(Text(placement, "ModelFile"), owner));
+                    Set(command, "value", propSettings.ToJsonString(JsonOptions));
+                    continue;
+                }
                 if (Get(command, "value") is not JsonValue v || !v.TryGetValue<string>(out string text) || string.IsNullOrWhiteSpace(text) || text.Equals("Disable", StringComparison.OrdinalIgnoreCase)) continue;
                 if (servo.Equals("Play", StringComparison.OrdinalIgnoreCase)) { Set(command, "value", Asset(text, owner, "Library/Audio", true)); continue; }
-                if (!new[] { "LoadBackdrop", "VideoClip", "TvShow", "LcdShow", "FireLaser", "UrdfBeam" }.Contains(servo, StringComparer.OrdinalIgnoreCase)) continue;
+                if (!new[] { "LoadBackdrop", "URDFBackground", "VideoClip", "TvShow", "LcdShow", "FireLaser", "UrdfBeam" }.Contains(servo, StringComparer.OrdinalIgnoreCase)) continue;
                 var settings = ParseObject(text);
-                if (servo.Equals("LoadBackdrop", StringComparison.OrdinalIgnoreCase)) Backdrop(settings, owner);
+                if (servo.Equals("LoadBackdrop", StringComparison.OrdinalIgnoreCase) || servo.Equals("URDFBackground", StringComparison.OrdinalIgnoreCase)) Backdrop(settings, owner);
                 else if (servo.Equals("VideoClip", StringComparison.OrdinalIgnoreCase) || servo.Equals("TvShow", StringComparison.OrdinalIgnoreCase))
                 { string path = Text(settings, "path"); if (!string.IsNullOrWhiteSpace(path)) Set(settings, "path", Asset(path, owner, servo.Equals("VideoClip", StringComparison.OrdinalIgnoreCase) ? "VideoMedia" : "TvMedia")); }
                 else if (servo.Equals("LcdShow", StringComparison.OrdinalIgnoreCase))
@@ -242,8 +265,8 @@ internal static partial class ProjectPackage
             if (_bySource.TryGetValue(file, out var prior)) return prior.Target;
             var json = ReadObject(file);
             if (Get(json, "Settings") is not JsonObject settings) throw new InvalidDataException("Scene/background settings are missing: " + file);
-            var result = Add(file, "Scene", string.IsNullOrWhiteSpace(Text(json, "RobotModelFile")) ? "LibraryBackgrounds" : "LibraryScenes");
-            string model = Text(json, "RobotModelFile"); if (!string.IsNullOrWhiteSpace(model)) Set(json, "RobotModelFile", ModelReference(model, file));
+            var result = Add(file, "Scene", Get(settings,"Framing") is JsonObject ? "LibraryScenes" : "LibraryBackgrounds");
+            Set(json,"RobotModelFile",""); // Legacy preset models are not sequence dependencies.
             Backdrop(settings, file); result.Content = Bytes(json); return result.Target;
         }
         private void Backdrop(JsonObject settings, string owner)

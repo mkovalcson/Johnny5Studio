@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -51,10 +51,21 @@ public sealed class UrdfStageSettings
 public sealed class BackdropCommand
 {
     public string SceneFile { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SceneApplyOptions Apply { get; set; }
     public UrdfPresentationSettings Background { get; set; } = new();
     public UrdfFraming Framing { get; set; }
     public static BackdropCommand Read(string json) => string.IsNullOrWhiteSpace(json) ? new() : JsonSerializer.Deserialize<BackdropCommand>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
-    public string ToJson() => string.IsNullOrWhiteSpace(SceneFile) ? JsonSerializer.Serialize(this) : JsonSerializer.Serialize(new { SceneFile });
+    public static BackdropCommand ReadBackground(string json)
+    {
+        var command = Read(json);
+        if (!string.IsNullOrWhiteSpace(command.SceneFile))
+            throw new InvalidDataException("URDFBackground requires background settings. Use Load Scene for a saved scene.");
+        command.Apply ??= new SceneApplyOptions { Props=command.Background?.Stage?.Props!=null };
+        return command;
+    }
+
+    public string ToJson() => string.IsNullOrWhiteSpace(SceneFile) ? JsonSerializer.Serialize(this) : Apply == null ? JsonSerializer.Serialize(new { SceneFile }) : JsonSerializer.Serialize(new { SceneFile, Apply });
     public void Validate(string root)
     {
         if (!string.IsNullOrWhiteSpace(SceneFile)) { SavedSceneCommand.Read(root, SceneFile); return; }

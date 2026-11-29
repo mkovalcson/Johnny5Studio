@@ -7,8 +7,11 @@ internal sealed partial class UrdfScene
     // Display-only override: while active, each moving link's parent joint node
     // shows the baked pose instead of the joint motion. Joint positions keep
     // updating the detached original transforms, so releasing the override
-    // restores the live pose exactly.
-    private sealed record FallApartJoint(UrdfJoint Joint, Transform3D Original, MatrixTransform3D Override, bool Baked);
+    // restores the live pose exactly. The head falls as one piece, so the joints inside
+    // it (eyes, flaps, nose, vents, MFR, whip, microphone) stay live: they keep their own
+    // transforms and move relative to the fallen head.
+    internal const string FallApartHeadRoot = "head_offset_link";
+    private sealed record FallApartJoint(UrdfJoint Joint, Transform3D Original, MatrixTransform3D Override, bool Baked, bool Live);
     private FallApartClip _fallApartClip;
     private List<FallApartJoint> _fallApartJoints;
     private bool _fallApartLoaded;
@@ -26,10 +29,13 @@ internal sealed partial class UrdfScene
             // Parents before children, so each override can use its parent's final frame.
             var byParent = _joints.Values.ToLookup(j => j.ParentLink, StringComparer.Ordinal);
             var order = new List<FallApartJoint>(); var pending = new Queue<string>(); pending.Enqueue(_rootLinkName);
+            var head = new HashSet<string>(StringComparer.Ordinal);
             while (pending.Count > 0)
                 foreach (var joint in byParent[pending.Dequeue()])
                 {
-                    order.Add(new FallApartJoint(joint, joint.Node.Transform, new MatrixTransform3D(), clip.HasLink(joint.ChildLink)));
+                    bool live = head.Contains(joint.ParentLink);
+                    if (live || joint.ChildLink == FallApartHeadRoot) head.Add(joint.ChildLink);
+                    order.Add(new FallApartJoint(joint, joint.Node.Transform, new MatrixTransform3D(), clip.HasLink(joint.ChildLink), live));
                     pending.Enqueue(joint.ChildLink);
                 }
             int missing = clip.Links.Count(l => !_parentJointByChild.ContainsKey(l));
@@ -54,7 +60,7 @@ internal sealed partial class UrdfScene
         {
             // Every node is detached, including frame-only links without a baked pose, so
             // joint motion upstream of a baked part cannot leak into the display.
-            foreach (var item in _fallApartJoints) item.Joint.Node.Transform = item.Override;
+            foreach (var item in _fallApartJoints) item.Joint.Node.Transform = item.Live ? item.Original : item.Override;
             FallApartActive = true;
             ClearCollisionState();
         }
@@ -70,7 +76,8 @@ internal sealed partial class UrdfScene
             var parentShown = shown[joint.ParentLink];
             var liveFrame = item.Original.Value * parentLive;
             Matrix3D shownFrame;
-            if (item.Baked)
+            if (item.Live) shownFrame = item.Original.Value * parentShown;     // node keeps its live transform
+            else if (item.Baked)
             {
                 shownFrame = FallApartMath.Blend(liveFrame, clip.Sample(joint.ChildLink, frame.Value), weight);
                 var inverse = parentShown;
