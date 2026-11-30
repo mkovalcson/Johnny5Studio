@@ -54,7 +54,9 @@ internal sealed partial class UrdfScene
         {
             if (!FallApartActive) return;
             foreach (var item in _fallApartJoints) item.Joint.Node.Transform = item.Original;
-            FallApartActive = false; return;
+            FallApartActive = false;
+            UpdateNeckLinkage();     // joint motion during the fall left the rod at its pre-fall length
+            return;
         }
         if (!FallApartActive)
         {

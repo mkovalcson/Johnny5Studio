@@ -56,7 +56,9 @@ internal sealed partial class UrdfScene
 
     private void UpdateNeckLinkage()
     {
-        if (_neckFrontFollower == null || !TryTransformLinkPoint(_neckAnchorLink, new(), out var anchor)) return;
+        // While Fall Apart is shown, link transforms are the falling pose, not the live one;
+        // releasing Fall Apart recomputes the rod from the live pose.
+        if (_neckFrontFollower == null || FallApartActive || !TryTransformLinkPoint(_neckAnchorLink, new(), out var anchor)) return;
         // Work in the unrotated follower joint frame: the direction from its
         // upper pin to the fixed lower socket gives an exact signed angle.
         var frame = _neckFrontFollower.OriginMatrix;

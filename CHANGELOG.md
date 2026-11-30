@@ -38,6 +38,8 @@ Changes after the 2.24.6 release that are not yet in a package. Items already li
 
 ## Unreleased
 
+- Desktop and VR Editor 2.28.17 retain sequence robot/scenery selections when importing onto another computer. Whiteboard ink updates incrementally with cached writing surfaces. Includes ink-rendering checks and neck linkage handling during disassembly.
+
 - Fixed a Direct3D preview freeze during playback and restored dark pupils under the transparent eye lenses in the Desktop and VR editors.
 
 Current coordinated build version: **2.18.7**.

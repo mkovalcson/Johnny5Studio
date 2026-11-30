@@ -164,7 +164,7 @@ internal sealed class ProjectPackageImport : IDisposable
             {
                 if (pair.Value is JsonValue value && value.TryGetValue<string>(out string text))
                 {
-                    if ((pair.Key.Equals("RobotModelFile", StringComparison.OrdinalIgnoreCase) || pair.Key.Equals("ModelFile", StringComparison.OrdinalIgnoreCase)) && resolved.TryGetValue(text, out string target)) obj[pair.Key] = target;
+                    if ((pair.Key.Equals("RobotModelFile", StringComparison.OrdinalIgnoreCase) || pair.Key.Equals("ModelFile", StringComparison.OrdinalIgnoreCase) || pair.Key.Equals("urdfRobotModelFile", StringComparison.OrdinalIgnoreCase) || pair.Key.Equals("urdfSceneryModelFile", StringComparison.OrdinalIgnoreCase)) && resolved.TryGetValue(text, out string target)) obj[pair.Key] = target;
                     else if (pair.Key.Equals("value", StringComparison.OrdinalIgnoreCase) && resolved.Keys.Any(text.Contains))
                     { var settings = ProjectPackage.ParseObject(text); RewriteModels(settings, resolved); obj[pair.Key] = settings.ToJsonString(ProjectPackage.JsonOptions); }
                 }

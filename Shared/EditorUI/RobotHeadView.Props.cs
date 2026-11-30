@@ -34,10 +34,34 @@ public sealed partial class RobotHeadView
         matrix.Append(_presentationModel.Transform.Value);
         var inverse=PropRoomTransform();inverse.Invert();matrix.Append(inverse);return matrix;
     }
+    // Ink sampling places every prop dozens of times a frame. Finding the file (path checks) and its .prop.json
+    // floor default are file reads, so each answer is kept for a second; edits on disk show up after that.
+    private readonly Dictionary<UrdfPropPlacement,(long Stamp,string File)> _propFiles=new();
+    private readonly Dictionary<UrdfPropPlacement,(long Stamp,Matrix3D Placement)> _propPlacements=new();
+    private string _propLookupRoot;
+    private bool PropLookupCurrent(long stamp)=>System.Diagnostics.Stopwatch.GetTimestamp()-stamp<System.Diagnostics.Stopwatch.Frequency;
+    private void PropLookupRoot()
+    {
+        var root=PropRoot;
+        if(root==_propLookupRoot)return;
+        _propFiles.Clear();_propPlacements.Clear();_propLookupRoot=root;
+    }
+    internal string ResolveProp(UrdfPropPlacement placement)
+    {
+        PropLookupRoot();
+        if(_propFiles.TryGetValue(placement,out var known)&&PropLookupCurrent(known.Stamp))return known.File;
+        string file=placement.Resolve(_propLookupRoot);   // a missing file throws every time and is not kept
+        if(_propFiles.Count>=256)_propFiles.Clear();
+        _propFiles[placement]=(System.Diagnostics.Stopwatch.GetTimestamp(),file);return file;
+    }
     internal Matrix3D PropPlacement(UrdfPropPlacement placement)
     {
+        PropLookupRoot();
+        if(_propPlacements.TryGetValue(placement,out var known)&&PropLookupCurrent(known.Stamp))return known.Placement;
         var model=PropModel(placement);
-        return UrdfStagePropModels.FloorPlacement(placement, model.Bounds, PropRoot).Value;
+        var result=UrdfStagePropModels.FloorPlacement(placement, model.Bounds, PropRoot).Value;
+        if(_propPlacements.Count>=256)_propPlacements.Clear();
+        _propPlacements[placement]=(System.Diagnostics.Stopwatch.GetTimestamp(),result);return result;
     }
     internal Matrix3D PropFloorTransform(UrdfPropPlacement placement, Matrix3D transform)
     {
@@ -47,7 +71,7 @@ public sealed partial class RobotHeadView
     }
     private Model3DGroup PropModel(UrdfPropPlacement placement)
     {
-        string path=placement.Resolve(PropRoot);
+        string path=ResolveProp(placement);
         // One immutable asset per file per view; instances have independent transforms and VR node IDs.
         if (!_propAssets.TryGetValue(path,out var model)) _propAssets[path]=model=UrdfScene.Load(path,optimizeExterior:false).RootModel;
         return model;
@@ -67,7 +91,7 @@ public sealed partial class RobotHeadView
         { _timelineProps.Children.Remove(_timelinePropModels[stale].Model);_timelinePropModels.Remove(stale); }
         foreach(var frame in frames)
         {
-            string file=frame.Placement.Resolve(PropRoot);
+            string file=ResolveProp(frame.Placement);
             string path=file; // Keep the resolvable URDF path separate from the material cache key.
             if(!_timelinePropModels.TryGetValue(frame.Id,out var item)||item.Path!=path||item.Color!=frame.Placement.Color)
             {
@@ -82,7 +106,7 @@ public sealed partial class RobotHeadView
         }
 
     }
-    internal void ResetTimelineProps(){ApplyPropFrames(Array.Empty<UrdfPropFrame>());ApplyInk(Array.Empty<UrdfInkStroke>());_propAssets.Clear();_propRoot=null;}
+    internal void ResetTimelineProps(){ApplyPropFrames(Array.Empty<UrdfPropFrame>());ApplyInk(Array.Empty<UrdfInkStroke>());_propAssets.Clear();_propFiles.Clear();_propPlacements.Clear();_propRoot=null;}
     internal Matrix3D? PropRenderedTransform(string id)=>_timelinePropModels.TryGetValue(id,out var item)?item.Model.Transform.Value:null;
     internal Matrix3D SamplePropHand(UrdfPropAnchor anchor, IEnumerable<ServoStateRow> body, UrdfFraming frame, UrdfStageSettings stage, string modelFile = null)
     {

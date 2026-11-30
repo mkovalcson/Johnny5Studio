@@ -10,7 +10,7 @@ internal static partial class Program
 {
     private static void ProjectPackageChecks()
     {
-        string parent = CheckDirectory("package-checks"); Directory.CreateDirectory(parent);
+        string parent = Path.GetFullPath(CheckDirectory("package-checks")); Directory.CreateDirectory(parent);
         string fixture = Path.Combine(parent, "checks-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(fixture);
         string source = Path.Combine(fixture, "OriginalConfig"), target = Path.Combine(fixture, "ImportedConfig");
         Directory.CreateDirectory(source); Directory.CreateDirectory(target);
@@ -81,7 +81,7 @@ internal static partial class Program
             var scene = new BackgroundLibraryItem { Name = "Travel scene", RobotModelFile = robot, Settings = new BackdropCommand { Framing = new UrdfFraming(),
                 Background = new UrdfPresentationSettings { BackgroundMode = UrdfBackgroundMode.MovingImage, BackgroundImage = Path.GetRelativePath(source, image) } } };
             BackgroundLibrary.Save(source, scene, true);
-            var sequence = new AnimationDocument { Description = "First sequence", AudioFilePath = audio, AudioFile = "speech.wav", UrdfBackgroundFile = scene.FileName,
+            var sequence = new AnimationDocument { Description = "First sequence", AudioFilePath = audio, AudioFile = "speech.wav", UrdfBackgroundFile = scene.FileName, UrdfRobotModelFile = Path.GetRelativePath(source, robot), UrdfSceneryModelFile = Path.GetRelativePath(source, robot),
                 SplineServos = new() { "NeckTurn" }, Commands = new()
                 {
                     new() { Servo = ServoNames.Play, OffsetSeconds = 2, TextValue = audio, AudioTakeId = "take-1", AudioTrim = new AudioTrimSettings { HiddenCommands = new()
@@ -101,11 +101,11 @@ internal static partial class Program
                 Servo = ServoNames.Play, OffsetSeconds = 7, TextValue = convertedVoice,
                 VoiceConversion = new AudioVoiceConversion(originalVoice, convertedVoice, "logs/Voice/model.pth", "logs/Voice/model.index", -8)
             });
-            string first = Path.Combine(source, "Projects", "Travel", "A.json"); sequence.Save(first);
+            string first = Path.Combine(source, "Projects", "Travel", "A.json"); File.WriteAllText(first, sequence.ToJsonSnapshot());
             var other = new AnimationDocument { Description = "Second sequence", Commands = new() { new() { Servo = ServoNames.LoadBackdrop, TextValue = new BackdropCommand { Background = new UrdfPresentationSettings { BackgroundMode = UrdfBackgroundMode.Urdf3D, Stage = new UrdfStageSettings { ModelFile = robot } }, Framing = new UrdfFraming() }.ToJson() } } };
-            string second = Path.Combine(source, "Projects", "Other", "A.json"); Directory.CreateDirectory(Path.GetDirectoryName(second)); other.Save(second);
+            string second = Path.Combine(source, "Projects", "Other", "A.json"); Directory.CreateDirectory(Path.GetDirectoryName(second)); File.WriteAllText(second, other.ToJsonSnapshot());
             string movie = Path.Combine(source, "Projects", "Travel", "Show.movie.json");
-            new MovieDocument { Description = "Portable show", CreatedDate = "2024-03-04", Sequences = new() { Path.GetRelativePath(source, first), second, "Travel/A.json" }, SequenceLoops = new() { true, false, false }, SequenceTriggers = new() { "Ctrl+5", "", "Alt+6" } }.Save(movie);
+            var portableMovie = new MovieDocument { Description = "Portable show", CreatedDate = "2024-03-04", Sequences = new() { Path.GetRelativePath(source, first), second, "Travel/A.json" }, SequenceLoops = new() { true, false, false }, SequenceTriggers = new() { "Ctrl+5", "", "Alt+6" } }; File.WriteAllText(movie, JsonSerializer.Serialize(portableMovie, ProjectPackage.JsonOptions));
             var originals = Snapshot(source); string robotBytes = File.ReadAllText(robot);
             string movieZip = Path.Combine(fixture, "show.zip"), sequenceZip = Path.Combine(fixture, "sequence.zip"), modelZip = Path.Combine(fixture, "model.zip");
             int count = ProjectPackage.Export(source, movie, movieZip, ProjectPackageKind.Movie);
@@ -190,9 +190,11 @@ internal static partial class Program
                 var loaded = MovieDocument.Load(plan.EntryFile);
                 Check(loaded.Sequences.Count == 3 && loaded.Sequences[0] == loaded.Sequences[2] && loaded.SequenceLoops.SequenceEqual(new[] { true, false, false }) && loaded.SequenceTriggers[2] == "Alt+6", "Movie order, repeated blocks, loops and triggers round-trip");
                 var imported = AnimationDocument.Load(oldSequence);
+                Check(ProjectPackage.ModelIdentity(ConfigPathService.Resolve(target, imported.UrdfRobotModelFile)) == identity, "Sequence robot selection resolves to the installed destination model");
+                Check(ProjectPackage.ModelIdentity(ConfigPathService.Resolve(target, imported.UrdfSceneryModelFile)) == identity, "Sequence scenery selection resolves to the installed destination model");
                 Check(imported.Description == sequence.Description && imported.SplineServos.Contains("NeckTurn") && imported.Commands.Any(c => c.GroupId == "group-1" && c.BreakSpline), "Sequence editing metadata and commands round-trip");
                 var importedScene = SavedSceneCommand.Read(target, imported.UrdfBackgroundFile);
-                Check(ConfigPathService.IsWithin(target, importedScene.RobotModelFile) && ProjectPackage.ModelIdentity(importedScene.RobotModelFile) == identity, "Scene binds to the installed destination model");
+                Check(string.IsNullOrEmpty(importedScene.RobotModelFile), "Background scenes leave robot selection to the sequence");
                 var stageSequence = AnimationDocument.Load(Path.Combine(target, loaded.Sequences[1]));
                 var backdrop = BackdropCommand.Read(stageSequence.Commands[0].TextValue);
                 Check(File.Exists(Path.GetFullPath(Path.Combine(target, backdrop.Background.Stage.ModelFile))), "Inline 3D scenery also binds to an installed model");
