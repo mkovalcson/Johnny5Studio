@@ -3930,6 +3930,7 @@ namespace ServoAnimator
             ReadLinks(robot);
             ReadJoints(robot);
             BuildTree(robot);
+            DrawIrisLensesAfterPupils();
             InitializeNeckLinkage(robot);
             InitializePlanarActuators(robot);
             InitializeLipLighting();
@@ -5132,8 +5133,8 @@ namespace ServoAnimator
                 var reflection = new IrisLensReflection();
                 _irisLensReflections[visual.Attribute("name")?.Value ?? ""] = reflection;
                 materials.Children[0] = new DiffuseMaterial(reflection.Brush);
-                materials.Children.Add(new SpecularMaterial(
-                    reflection.SpecularBrush, 48));
+                // The texture already includes actual-light glints. A second, additive
+                // specular pass can whiten the dark pupil underneath in WPF.
             }
             else if (!isPupilBacking)
             {

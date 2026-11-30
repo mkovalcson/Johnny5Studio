@@ -14,7 +14,6 @@ internal sealed class IrisLensReflection
     private static readonly Texel[] Texels=CreateTexels();
     private readonly byte[] _pixels=new byte[TextureSize*TextureSize*4];
     internal ImageBrush Brush { get; } = new();
-    internal SolidColorBrush SpecularBrush { get; } = new(Color.FromArgb(170,245,252,255));
     private Vector3D _view, _u, _v, _w, _edgeColor, _ambientColor;
     private Highlight[] _lights=Array.Empty<Highlight>();
     private bool _initialized;
@@ -64,12 +63,6 @@ internal sealed class IrisLensReflection
             (v-_v).LengthSquared+(w-_w).LengthSquared<.000025) return false;
         _view=view;_u=u;_v=v;_w=w;_edgeColor=edgeColor;_ambientColor=ambientColor;_lights=highlights.ToArray();_initialized=true;
         _reflectivity=reflectivity;
-        // DX11's specular shader uses RGB independently of alpha. Black out
-        // the RGB as well so Off suppresses native highlights in both engines.
-        double tint=Math.Min(1,reflectivity);
-        var specular=Color.FromArgb((byte)Math.Round(Math.Clamp(170*reflectivity,0,255)),
-            (byte)Math.Round(245*tint),(byte)Math.Round(252*tint),(byte)Math.Round(255*tint));
-        if(SpecularBrush.Color!=specular)SpecularBrush.Color=specular;
         foreach(var sample in Texels)
         {
             var normal=u*sample.Normal.X+v*sample.Normal.Y+w*sample.Normal.Z;
@@ -95,7 +88,7 @@ internal sealed class IrisLensReflection
             _pixels[i]=(byte)Math.Round(Math.Clamp(reflected.Z/Math.Max(1e-12,energy),0,1)*255);
             _pixels[i+1]=(byte)Math.Round(Math.Clamp(reflected.Y/Math.Max(1e-12,energy),0,1)*255);
             _pixels[i+2]=(byte)Math.Round(Math.Clamp(reflected.X/Math.Max(1e-12,energy),0,1)*255);
-            _pixels[i+3]=(byte)Math.Round(Math.Clamp(Math.Clamp(energy,0,.65)*reflectivity,0,1)*255);
+            _pixels[i+3]=(byte)Math.Round(Math.Clamp(energy,0,.25)*reflectivity*255);
         }
         var image=BitmapSource.Create(TextureSize,TextureSize,96,96,PixelFormats.Bgra32,null,_pixels,TextureSize*4);
         image.Freeze();Brush.ImageSource=image;Updates++;return true;

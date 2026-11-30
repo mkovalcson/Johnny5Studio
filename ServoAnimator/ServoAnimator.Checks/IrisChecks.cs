@@ -159,7 +159,7 @@ internal static partial class Program
                 var glass=(MaterialGroup)visuals[side+"_iris_clear_lens"].Material;
                 var pixels=new byte[128*128*4];((BitmapSource)((ImageBrush)((DiffuseMaterial)glass.Children[0]).Brush).ImageSource).CopyPixels(pixels,512,0);
                 Check(pixels.Where((_,i)=>i%4==3).All(a=>a==0),model+": live slider Off clears both lens reflection textures immediately");
-                Check(((SolidColorBrush)((SpecularMaterial)glass.Children[1]).Brush).Color==Color.FromArgb(0,0,0,0),model+": Off also removes native specular highlights in both renderers");
+                Check(glass.Children.Count==1,model+": the lens has a single reflection layer with no additive specular pass over the pupil");
             }
             Check(ReferenceEquals(geometryBefore,visuals["left_iris_clear_lens"].Geometry),"Reflectivity leaves spherical lens geometry unchanged");
             calibration.Rendering.Wpf.LensReflectivity=1;view.SetUrdfConfiguration(calibration);
@@ -186,6 +186,7 @@ internal static partial class Program
         SetReflectivity(0);Check(ReflectionPixels().Where((_,i)=>i%4==3).All(a=>a==0),"Reflection slider minimum is fully transparent");
         SetReflectivity(2);var stronger=ReflectionPixels();
         Check(stronger.Where((_,i)=>i%4==3).Sum(a=>(long)a)>white.Where((_,i)=>i%4==3).Sum(a=>(long)a)*1.5,"Rightmost slider setting visibly increases reflections");
+        Check(stronger.Where((_,i)=>i%4==3).Max()<=166,"The strongest reflection leaves underlying pupil detail visible");
         int cached=reflectionTest.Updates;SetReflectivity(2);Check(reflectionTest.Updates==cached,"Unchanged reflection strength remains cached");
         SetReflectivity(1);Check(ReflectionPixels().SequenceEqual(white),"Slider center restores the exact original appearance");
         key.Color=Colors.Black;Relight();Check(ReflectionPixels().Where((_,i)=>i%4==3).All(a=>a==0),"Turning off the real light removes all reflections");

@@ -6,6 +6,23 @@ internal sealed partial class UrdfScene
 {
     private readonly Dictionary<string,IrisLensReflection> _irisLensReflections = new();
 
+    private void DrawIrisLensesAfterPupils()
+    {
+        // WPF traverses the model tree in order. Draw the translucent lens
+        // after the nested pupil, so the lens cannot occlude it in the depth buffer.
+        foreach (var name in _irisLensReflections.Keys)
+        {
+            string link = name.StartsWith("left_", StringComparison.Ordinal)
+                ? "left_pupil_link" : "right_pupil_link";
+            if (!_links.TryGetValue(link, out var group)) continue;
+            var lens = _visuals[name];
+            if (!group.Children.Remove(lens)) continue;
+            group.Children.Add(lens);
+            if (_openBackVisuals.TryGetValue(lens, out var back) && group.Children.Remove(back))
+                group.Children.Add(back);
+        }
+    }
+
     internal void UpdateIrisLensReflections(Point3D camera, Transform3D presentation,
         IEnumerable<Light> lights,double reflectivity=1)
     {

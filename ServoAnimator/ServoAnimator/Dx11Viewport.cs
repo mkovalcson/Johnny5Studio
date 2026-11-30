@@ -15,7 +15,7 @@ internal sealed class Dx11Viewport : IDisposable
     private readonly H.PerspectiveCamera _camera = new();
     private bool _disposed;
     private H.DPFCanvas _renderCanvas;
-    private long? _presentationBlockedSince;
+    private PresentationStall _stall;
     internal string PresentationBlockedReason { get; private set; }
     internal long BootstrapPresentations { get; private set; }
     private SharpDX.Direct3D11.Query _completedFrame;
@@ -94,47 +94,36 @@ internal sealed class Dx11Viewport : IDisposable
     {
         if (_disposed) return;
         ControlRenderHost();
-        if(_controlledHost==null)return;
-        if(_renderCanvas?.RenderHost!=_controlledHost)_renderCanvas=FindRenderCanvas(View);
-        var surface=_renderCanvas?.Source as System.Windows.Interop.D3DImage;
-        // A new/recreated D3DImage may not exist until the host draws its first
-        // frame. Do not require that image before allowing the bootstrap draw.
-        if(surface==null || !surface.IsFrontBufferAvailable)
+        if (_controlledHost == null) return;
+        if (_renderCanvas?.RenderHost != _controlledHost) _renderCanvas = FindRenderCanvas(View);
+        var before = _renderCanvas?.Source as System.Windows.Interop.D3DImage;
+        // The Helix image host owns the WPF image lock and invalidation.
+        // Taking another lock before rendering can contend with the previous
+        // composition and prevent the host from submitting any new frames.
+        if (!_controlledHost.UpdateAndRender())
         {
-            if(_controlledHost.UpdateAndRender())
-            {
-                WaitForCompletedFrame();
-                var created=_renderCanvas?.Source as System.Windows.Interop.D3DImage;
-                if(created?.IsFrontBufferAvailable==true)
-                { BootstrapPresentations++;CompletedPresentations++;PresentationReady();return; }
-            }
-            DeferPresentation(surface==null?"Waiting for initial shared image":"Waiting for available front buffer");return;
+            DeferPresentation("Waiting for render host");
+            return;
         }
-        // A zero-duration TryLock can continually lose to WPF's copy of the
-        // previous frame. Give it a short, bounded chance to release the image.
-        if(!surface.TryLock(new Duration(TimeSpan.FromMilliseconds(2))))
-        { DeferPresentation("Waiting for WPF image lock");return; }
-        try
+        WaitForCompletedFrame();
+        var surface = _renderCanvas?.Source as System.Windows.Interop.D3DImage;
+        if (surface?.IsFrontBufferAvailable != true)
         {
-            if(!_controlledHost.UpdateAndRender())
-            { DeferPresentation("Waiting for render host");return; }
-            WaitForCompletedFrame();
-            if(surface.PixelWidth>0 && surface.PixelHeight>0)
-                surface.AddDirtyRect(new Int32Rect(0,0,surface.PixelWidth,surface.PixelHeight));
-            CompletedPresentations++;PresentationReady();
+            DeferPresentation("Waiting for available front buffer");
+            return;
         }
-        finally{surface.Unlock();}
+        if (before?.IsFrontBufferAvailable != true) BootstrapPresentations++;
+        CompletedPresentations++;
+        _stall.Ready();
+        PresentationBlockedReason = null;
     }
-    private void PresentationReady(){_presentationBlockedSince=null;PresentationBlockedReason=null;}
     private void DeferPresentation(string reason)
     {
         DeferredPresentations++;PresentationBlockedReason=reason;
-        _presentationBlockedSince??=Stopwatch.GetTimestamp();
-        if(PresentationMustFallback(Stopwatch.GetElapsedTime(_presentationBlockedSince.Value)))
+        if(_stall.Defer(Stopwatch.GetTimestamp(),PresentationStall.FailureLimit))
             throw new TimeoutException("Direct3D preview could not present a frame: "+reason+". Using WPF.");
         UrdfRenderLoop.Current.RequestFrame();
     }
-    internal static bool PresentationMustFallback(TimeSpan elapsed)=>elapsed>=TimeSpan.FromSeconds(2);
     private static H.DPFCanvas FindRenderCanvas(DependencyObject parent)
     {
         if(parent is H.DPFCanvas canvas)return canvas;
@@ -188,5 +177,29 @@ internal sealed class Dx11Viewport : IDisposable
         Mirror.Dispose();
         if (View != null) View.EffectsManager = null;
         _effects.Dispose();
+    }
+}
+
+/// <summary>Decides when a Direct3D preview that cannot present must give up and use WPF.
+/// Only continuous failure counts: a gap between attempts (the UI thread was busy, rendering
+/// paused, or the window was hidden or closing) restarts the clock, and at least
+/// <see cref="MinimumAttempts"/> consecutive attempts must fail. Use the same
+/// recovery deadline when WPF holds the shared image so playback does not keep
+/// advancing over a stale preview for an extended period.</summary>
+internal struct PresentationStall
+{
+    internal static readonly TimeSpan FailureLimit = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan AttemptGap = TimeSpan.FromMilliseconds(250);
+    internal const int MinimumAttempts = 60;
+    private long? _since, _last;
+    private int _attempts;
+    internal int Attempts => _attempts;
+    internal void Ready() { _since = _last = null; _attempts = 0; }
+    /// <summary>Record a failed attempt at <paramref name="stamp"/> (Stopwatch ticks); true when the preview must fall back.</summary>
+    internal bool Defer(long stamp, TimeSpan limit)
+    {
+        if (_last is long last && Stopwatch.GetElapsedTime(last, stamp) > AttemptGap) { _since = null; _attempts = 0; }
+        _since ??= stamp; _last = stamp; _attempts++;
+        return _attempts >= MinimumAttempts && Stopwatch.GetElapsedTime(_since.Value, stamp) >= limit;
     }
 }

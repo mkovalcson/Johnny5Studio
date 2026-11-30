@@ -38,6 +38,8 @@ Changes after the 2.24.6 release that are not yet in a package. Items already li
 
 ## Unreleased
 
+- Fixed a Direct3D preview freeze during playback and restored dark pupils under the transparent eye lenses in the Desktop and VR editors.
+
 Current coordinated build version: **2.18.7**.
 
 The starting point for this list is the last locally known GitHub push to `main`, commit `77a94cc`.
