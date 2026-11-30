@@ -8,6 +8,7 @@ This repository contains J5 Studio Desktop, VR Player and VR Editor. Start with
 [project documentation](Documentation/README.md). User Help is available in either editor.
 The Desktop and VR releases include the Light Weight Johnny 5 URDF model.
 A more detailed Medium weight URDF model can be downloaded separately.
+The Animation sequence and assets can also be downloaded as a zip that can be imported by the editor.
 
 [Download J5 Studio releases](https://github.com/mkovalcson/Johnny5Studio/releases)
 
