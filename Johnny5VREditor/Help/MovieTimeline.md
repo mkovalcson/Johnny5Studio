@@ -28,7 +28,8 @@ Click **New Sequence**, enter a name, and choose **Create**. Resolve any unsaved
 
 Choose **File > Save Sequence** (or Ctrl+S while this new Sequence is active), select a location under Configuration, and save. Only a successful save appends the new block at the current end of the Movie; canceling a save leaves it as a draft, and later saves do not append another copy. Finally, **Save Movie** to retain the updated sequence list. **Save Movie** can also save the draft and append it before saving the Movie in one operation.
 
-- Click the small bold **edit** link after a block's Sequence description to open its description editor. Switching to another sequence first checks for unsaved changes. Long descriptions are shortened while keeping the link visible; zoom in if a block is too narrow to show it.
+- Click the **pencil** beside the description on the selected or hovered block. Switching to another sequence first checks for unsaved changes.
+- A **keyboard** icon marks a sequence trigger. Wider blocks also show the shortcut. Hover over the block to read the full shortcut at any zoom.
 - Left-drag a block to reorder it. A gold insertion line shows the destination.
 - Right-click a block to remove it.
 - Right-click a block and choose **Assign trigger**, press a key or modifier combination (such as **Ctrl+Shift+5**), then click **Assign**. Use **Clear**, then **Assign**, to remove it. Assignments are saved with the Movie and stay with blocks when reordered. Duplicate triggers, arrows, unmodified Space, and document shortcuts are reserved.

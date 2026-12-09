@@ -1,4 +1,4 @@
-﻿# Meeting Mode
+# Meeting Mode
 
 Meeting, immediately to the right of Record, drives the URDF without writing animation commands or recording audio files. It is intended for capturing the robot window through OBS for Teams or other meeting software.
 
@@ -17,7 +17,7 @@ Expand **Adjust mouth response** for sliders and exact numeric fields. **Mouth s
 - **Use current editor setup** is the default. Inherit the active robot, background (including image motion or 3D scenery), room placement and camera. Use Apply in Scene Setup first to keep edits without saving a scene.
 - **Use saved scene** loads a complete scene for this meeting. Select it from the list or use **Browse…** to choose a scene file. Missing or invalid scenes produce an error; they are never silently replaced.
 
-The preview loads the chosen robot, background and camera before starting. Microphone mouth response and face motion appear in this independent view without replacing the editor scene. Robot/background names and the camera source appear below the picture; in a compact window, hover over the scene name for those details. Edit the appearance in URDF Scene Setup and Apply, or save a reusable scene.
+The preview loads the chosen robot, background and camera before starting. Microphone mouth response and face motion appear in this independent view without replacing the editor scene. Robot/background names and the camera source appear below the picture; in a compact window, hover over the scene name for those details. Set the starting appearance in **Sequence Setup**. Open **Animation Library > Manage Library Scenes…** to reuse a saved preset.
 
 **Save settings** stores the chosen mode, scene reference and input/audio preferences in Config/MeetingSettings.json and leaves the window open. **Start Meeting** also saves those preferences. **Cancel** closes without saving pending changes and releases preview devices started for this window.
 

@@ -12,4 +12,12 @@ Stop timeline playback completely before opening Help.
 
 Expected result: a saved cue list. Background arrows stay reserved until the movie transport is released; the Focus Control topic explains each key.
 
+## Switch between the physical robot and URDF
+
+Right-click a movie block and choose **Hardware Output**. **URDF Only** previews the animation and leaves physical movement and lighting at their last commanded state. **Hardware + URDF** also sends that block to connected hardware if **Drive HW** is armed. **Use Movie Default** inherits the setting under **Movie Default Output**. New and older movies without a saved setting start with **URDF Only**.
+
+A blue TV marks URDF Only. An amber Johnny 5 head plus TV marks Hardware + URDF. Hover for the effective setting and check the transport's **HW ON/OFF** status during playback. Changing block output requires stop. Save the movie to keep the settings.
+
+For a filmed handoff, end the physical cue in a deliberate pose and start the virtual cue at the same pose. Set the return cue to Hardware + URDF, starting from the pose where the physical robot was left, and start it when ready.
+
 For saving and export choices, see [Save, export and reuse your work](Saving.md).

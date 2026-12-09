@@ -6,11 +6,17 @@ using System.Xml;
 
 namespace ServoAnimator;
 
+internal sealed class MissingPackageModelsException(IReadOnlyList<ProjectPackageModel> models)
+    : FileNotFoundException($"Installed URDF models could not be matched: {string.Join(", ", models.Select(m => m.Name))}.")
+{
+    internal IReadOnlyList<ProjectPackageModel> Models { get; } = models;
+}
+
 internal sealed class PackageImportFile
 {
     public string FileName => File.Path;
-    public string ExistingModified => Exists ? new DateTimeOffset(ModifiedUtc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz") : "—";
-    public string ExistingSize => Exists ? Size.ToString("N0") : "—";
+    public string ExistingModified => Exists ? new DateTimeOffset(ModifiedUtc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz") : "â€”";
+    public string ExistingSize => Exists ? Size.ToString("N0") : "â€”";
     public string IncomingModified => File.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz");
     public string IncomingSize => File.Size.ToString("N0");
     internal ProjectPackageFile File;
@@ -35,7 +41,7 @@ internal sealed class ProjectPackageImport : IDisposable
     private ProjectPackageImport(string root, string staging, ProjectPackageManifest manifest, ProjectPackageKind kind)
     { ConfigRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)); _staging = staging; Kind = kind; EntryFile = ProjectPackage.Destination(ConfigRoot, manifest.EntryFile); }
 
-    internal static ProjectPackageImport Prepare(string zipFile, string root, ProjectPackageKind expectedKind)
+    internal static ProjectPackageImport Prepare(string zipFile, string root, ProjectPackageKind expectedKind, PackageAssetRules assets, IReadOnlyDictionary<string, string> replacements = null)
     {
         root = Path.GetFullPath(root);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException("The Configuration folder is unavailable.");
@@ -93,10 +99,10 @@ internal sealed class ProjectPackageImport : IDisposable
                     throw new InvalidDataException("Invalid installed-model information.");
             }
             // Traverse references inside the staged Config. No unlisted asset or external path may be used.
-            var graph = new ProjectPackage.Builder(staging, allowExternalAssets: false, references, legacyModelAssets: kind == ProjectPackageKind.UrdfModel && manifest.Version == 1);
+            var graph = new ProjectPackage.Builder(staging, assets, allowExternalAssets: false, references, legacyModelAssets: kind == ProjectPackageKind.UrdfModel && manifest.Version == 1);
             graph.Collect(ProjectPackage.Destination(staging, entryName), kind);
             if (!paths.SetEquals(graph.Sources.Keys)) throw new InvalidDataException("The ZIP does not contain exactly the files required by its main document.");
-            var resolved = ResolveModels(root, manifest.Models);
+            var resolved = ResolveModels(root, manifest.Models, replacements);
             if (resolved.Count > 0)
             {
                 foreach (var file in manifest.Files.Where(f => f.Role is "Scene" or "Sequence"))
@@ -125,13 +131,13 @@ internal sealed class ProjectPackageImport : IDisposable
         catch { RemoveWork(staging, Path.GetTempPath(), "J5Package-"); throw; }
     }
 
-    private static Dictionary<string, string> ResolveModels(string root, IEnumerable<ProjectPackageModel> models)
+    private static Dictionary<string, string> ResolveModels(string root, IEnumerable<ProjectPackageModel> models, IReadOnlyDictionary<string, string> replacements)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var items = models.ToArray(); if (items.Length == 0) return result;
         // Prefer managed copies over legacy authoring folders or an old ZIP's hints.
         var candidates = new List<string>();
-        foreach (string folder in new[] { ModelStorage.Folder(root, false), ModelStorage.Folder(root, true) }.Where(Directory.Exists))
+        foreach (string folder in new[] { ModelLocations.Folder(root, false), ModelLocations.Folder(root, true), Path.Combine(root, "LibraryProps") }.Where(Directory.Exists))
             candidates.AddRange(Directory.EnumerateFiles(folder, "*.urdf", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }));
         foreach (var model in items)
         {
@@ -148,12 +154,29 @@ internal sealed class ProjectPackageImport : IDisposable
         var identities = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (string candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists))
             try { identities.TryAdd(ProjectPackage.ModelIdentity(candidate), Path.GetFullPath(candidate)); } catch (Exception ex) when (ex is IOException or XmlException or InvalidDataException or UnauthorizedAccessException) { }
+        var missing = new List<ProjectPackageModel>();
         foreach (var model in items)
         {
-            if (!identities.TryGetValue(model.Identity, out string found))
-                throw new FileNotFoundException($"The installed URDF model {model.Name} could not be matched. Import its URDF Model ZIP first, then import this {nameof(ProjectPackageKind.Movie)}/Sequence ZIP again.");
+            string found;
+            if (replacements?.TryGetValue(model.Reference, out var selected) == true)
+            {
+                string relative = ConfigurationPaths.ToRelative(root, selected);
+                found = ProjectPackage.Destination(root, relative);
+                if (!Path.GetExtension(found).Equals(".urdf", StringComparison.OrdinalIgnoreCase) || !File.Exists(found))
+                {
+                    missing.Add(model);
+                    continue;
+                }
+                _ = ProjectPackage.ModelIdentity(found);
+            }
+            else if (!identities.TryGetValue(model.Identity, out found))
+            {
+                missing.Add(model);
+                continue;
+            }
             result.Add(model.Reference, Path.GetRelativePath(root, found).Replace('\\', '/'));
         }
+        if (missing.Count > 0) throw new MissingPackageModelsException(missing);
         return result;
     }
     private static void RewriteModels(JsonNode node, IReadOnlyDictionary<string, string> resolved)
@@ -245,7 +268,7 @@ internal sealed class ProjectPackageImport : IDisposable
                 }
                 catch (Exception ex) { rollbackFailures.Add(ex); }
             foreach (string folder in createdDirectories.OrderByDescending(p => p.Length))
-                try { if (ConfigPathService.IsWithin(ConfigRoot, folder) && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); } catch { }
+                try { if (ConfigurationPaths.IsWithin(ConfigRoot, folder) && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); } catch { }
             if (rollbackFailures.Count > 0)
             {
                 retainBackup = true;

@@ -1,4 +1,4 @@
-﻿// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
 // Models.cs
 //
 // The data model for the animation file plus all JSON serialization logic.
@@ -366,6 +366,7 @@ namespace ServoAnimator
         public string Description { get; set; } = "";
         public bool IsLooping { get; set; }
         public IdleMood IdleMood { get; set; }
+        public MovieHardwareOutput HardwareOutput { get; set; }
         public string Trigger { get; set; } = "";
         /// <summary>Transient editor status used only for the Movie block label.</summary>
         public bool IsModified { get; set; }
@@ -399,6 +400,12 @@ namespace ServoAnimator
 
         [JsonPropertyName("sequenceIdles")]
         public List<IdleMood> SequenceIdles { get; set; } = new();
+
+        [JsonPropertyName("hardwareOutputDefault")]
+        public MovieHardwareOutput HardwareOutputDefault { get; set; } = MovieHardwareOutput.UrdfOnly;
+
+        [JsonPropertyName("sequenceHardwareOutputs")]
+        public List<MovieHardwareOutput> SequenceHardwareOutputs { get; set; } = new();
 
         private static readonly JsonSerializerOptions MovieJsonOpts = new()
         {

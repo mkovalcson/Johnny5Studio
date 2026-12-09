@@ -1,4 +1,4 @@
-﻿# Save, export and reuse your work
+# Save, export and reuse your work
 
 Use the save action that matches what you want to keep. Saving one item does not save every open document or setting.
 
@@ -22,13 +22,13 @@ Import preserves the package's folders under Configuration and incoming modifica
 
 ## Separate URDF model ZIP packages
 
-Movie and Sequence ZIPs assume matching robot and 3D scenery models are already installed. They include model references, not URDF files or meshes. Import matches installed models and adjusts scene references for the receiving computer. If no match is available, import that model first.
+Movie and Sequence ZIPs assume matching robot and 3D scenery models are already installed. They include model references, not URDF files or meshes. Import matches installed models and adjusts scene references for the receiving computer. If a model cannot be matched, you can install its URDF Model ZIP during import or choose an installed replacement. The editor then resumes the Movie or Sequence import and shows its usual overwrite review.
 
-**File > Export URDF Model ZIP…** lets you choose a URDF and packages it separately with its meshes, referenced textures and model animation sidecars. **File > Import URDF Model ZIP…** uses the same comparison and Proceed/Cancel review, installing under Configuration. The completion message shows the URDF path to choose in **Config > URDF Scene Setup > Robot > Change Robot Model…**. Importing a model does not select it as a new robot automatically.
+**File > Export URDF Model ZIP…** lets you choose a URDF and packages it separately with its meshes, referenced textures and model animation sidecars. **File > Import URDF Model ZIP…** uses the same comparison and Proceed/Cancel review, installing under Configuration. After import, select the robot by name from the sequence’s **Robot Model** list, or choose the installed scenery in the starting background settings. Importing a model does not select it as a new robot automatically.
 
 Model exports include only referenced visual/collision meshes and textures, relevant tread animation frames, the baked disassemble/reassemble clip when it belongs to that model, and any validated rendering masks with their required validation files. All authored parts are kept, including hidden laser and toolbox geometry. Unreferenced meshes, drawings, documentation, CAD/Blender source files and unused animation frames are excluded, even when stored inside Meshes. Export leaves the original model folder unchanged. Models sharing a folder do not automatically share unrelated robot animations in their ZIPs.
 
-The URDF Model ZIP preserves the model assets needed for disassembly/reassembly, laser movement and TV geometry. The editor supplies the laser bolt visuals and video player. Their timeline commands, firing sounds and TV video/image files belong to the Movie or Sequence ZIP. To transfer a complete show to a computer without those models, import its robot and any separate scenery/TV model ZIPs first, then import the Movie or Sequence ZIP. Older model ZIPs remain importable with their original contents shown in the review.
+The URDF Model ZIP preserves the model assets needed for disassembly/reassembly, laser movement and TV geometry. The editor supplies the laser bolt visuals and video player. Their timeline commands, firing sounds and TV video/image files belong to the Movie or Sequence ZIP. To transfer a complete show to a computer without those models, install its robot and scenery model ZIPs before or during import of the Movie or Sequence ZIP. Older model ZIPs remain importable with their original contents shown in the review.
 
 ## Hardware export
 
@@ -38,15 +38,15 @@ Generated position samples use N/C to retain the active speed profile. Authored 
 
 ## Scenes, backgrounds and timeline placement
 
-**Apply** in Config > URDF Scene Setup keeps the current complete setup as editor defaults without creating or changing a saved scene. Meeting can inherit it with **Use current editor setup**.
+**Apply to sequence** in **Sequence Setup** changes the sequence’s starting setup. Use **File > Save Sequence** to keep it. For Meeting, choose **Use current editor setup** to inherit the preview setup.
 
-**Save Scene** in Config > URDF Scene Setup stores the robot model reference, background, placement and camera together. Save Scene As creates another scene. Referenced model and mesh folders are not copied.
+**Save Scene** stores reusable background, placement, camera and prop settings. The sequence stores its robot selection separately. Referenced model and mesh folders stay in their installed locations.
 
 **Save Background Only…** saves scenery; loading it preserves the robot and its framing.
 
-**Animation > Save Scene and Assign to Sequence** saves the edited scene and assigns it to that Sequence. Save Sequence afterward. Animation Library > Sequence Scene can assign an existing scene.
+**Setup… > Apply scene preset…** applies selected staging settings to the sequence’s starting setup. Choose **Apply to sequence** and **Save Sequence**. To apply a preset at a later time, insert **Apply Scene Preset** at the cursor.
 
-**Animation > Record Position** creates numeric placement and camera commands at the cursor, including orbit and applicable 3D stage channels. Recording again at the same timestamp updates those channels. Smooth movement between recorded positions enables interpolation for the saved channels. Save Sequence to retain the commands; this action does not replace Save Scene.
+To animate placement or framing, add the relevant numeric URDF commands at each cue time and save the sequence. These commands affect the virtual scene.
 
 ## Reusable poses and fragments
 

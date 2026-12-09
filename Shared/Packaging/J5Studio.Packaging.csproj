@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/J5Studio.Configuration.csproj" />
+    <InternalsVisibleTo Include="AnimationEditorPlayer" />
+    <InternalsVisibleTo Include="ServoAnimator.Checks" />
+  </ItemGroup>
+</Project>

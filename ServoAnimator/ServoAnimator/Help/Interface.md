@@ -22,7 +22,7 @@ and [Focus Control](FocusControl.md).
 
 ## Sequence transport and timelines
 
-The Sequence timeline shows waveform, audio handles, triangles, splines and cursor. Choose **Combined**, **Head & Audio / Body / Scene**, or an individual **Head & Audio only**, **Body only**, or **Scene only** view. The split view separates head/audio, virtual body and scene channels on one synchronized time scale. Individual views focus the editor without changing playback.
+The Sequence timeline shows waveform, audio handles, triangles, splines and cursor. Audio names and drag handles sit below the command plot and above the time markings. In **Combined** view, video clips sit directly below audio when both are present. Choose **Combined**, **Head & Audio / Body / Scene**, or an individual **Head & Audio only**, **Body only**, or **Scene only** view. The split view separates head/audio, virtual body and scene channels on one synchronized time scale. Individual views focus the editor without changing playback.
 
 Zoom −, + and Fit precede transport controls. **Sequence** starts at the current cursor; Pause and Resume show its active state. Move the cursor to zero for a complete replay. Playback speed is a percentage; Volume changes audio playback. Audio +seconds reports elapsed timeline time since the most recent audio handle.
 
@@ -30,7 +30,7 @@ Record opens take configuration; Meeting opens live presentation configuration. 
 
 ## Movie and status
 
-Movie blocks reference Sequence files and have their own transport, zoom and cursor. Descriptions have an edit link; an asterisk marks unsaved documents.
+Movie blocks reference Sequence files and have their own transport, zoom and cursor. Click the pencil beside a Movie or Sequence description to edit it. An asterisk marks unsaved documents.
 
 The robot-status button beside the Movie controls shows the active input and permitted outputs. Click it for connections, blocking reasons and recent messages. HW ON means output is permitted and connected; it does not mean an actuator is moving. See [Movie Timeline](MovieTimeline.md).
 

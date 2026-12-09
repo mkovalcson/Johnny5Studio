@@ -48,6 +48,9 @@ public partial class MainWindow
                 }
                 if (string.IsNullOrWhiteSpace(_moviePath)) { if (!SaveMovieAsInteractive(saveSequence: false)) return; }
                 else if (MovieHasUnsavedChanges() && !SaveMovieToPath(_moviePath)) return;
+                if (!CheckMovieFiles("Continue export")) return;
+                if (SequenceHasUnsavedChanges() && !SaveProjectTo(_jsonPath)) return;
+                if (MovieHasUnsavedChanges() && !SaveMovieToPath(_moviePath)) return;
                 source = _moviePath;
             }
             var zip = new SaveFileDialog { Title = "Export " + PackageLabel(kind) + " to ZIP", Filter = "ZIP package|*.zip", DefaultExt = ".zip", AddExtension = true,
@@ -55,7 +58,7 @@ public partial class MainWindow
                 InitialDirectory = Path.GetDirectoryName(source) };
             if (zip.ShowDialog(this) != true) return;
             string root = ConfigRoot;
-            int count = LoadingWindow.Wait(this, Task.Run(() => ProjectPackage.Export(root, source, zip.FileName, kind)), "Collecting files and creating ZIP…");
+            int count = LoadingWindow.Wait(this, Task.Run(() => EditorPackages.Export(root, source, zip.FileName, kind)), "Collecting files and creating ZIP…");
             ShowStatus($"Exported {count:N0} files to {ConfigPathService.Reference(ConfigRoot, zip.FileName)}");
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Export " + PackageLabel(kind), MessageBoxButton.OK, MessageBoxImage.Error); }
@@ -71,7 +74,8 @@ public partial class MainWindow
         try
         {
             string root = ConfigRoot;
-            using var plan = LoadingWindow.Wait(this, Task.Run(() => ProjectPackageImport.Prepare(zip.FileName, root, kind)), "Checking ZIP and comparing existing files…");
+            using var plan = PreparePackageWithModelRecovery(zip.FileName, root, kind);
+            if (plan == null) return;
             if (new PackageImportReviewWindow(plan) { Owner = this }.ShowDialog() != true) return;
             // Release readers only after Proceed. Cancel leaves the current document and media alone.
             StopPlayback(); StopRecordingReplay(); _videoAudio.Stop();
@@ -97,7 +101,9 @@ public partial class MainWindow
                 else
                 {
                     ForEachHeadView(v => v.ReloadPackageModels(plan.Files.Select(f => f.Destination).ToArray()));
-                    MessageBox.Show(this, "URDF model imported to:\n" + ConfigPathService.Reference(ConfigRoot, plan.EntryFile) + "\n\nChoose this file in URDF Scene Setup when you want to use it.", "Import URDF Model", MessageBoxButton.OK, MessageBoxImage.Information);
+                    _sequenceAssetRoot = null;
+                    RefreshSequenceAssetPickers();
+                    MessageBox.Show(this, "URDF model imported to:\n" + ConfigPathService.Reference(ConfigRoot, plan.EntryFile) + "\n\nChoose the installed robot from the Robot Model list beside the sequence name. For scenery, choose it in the starting background settings.", "Import URDF Model", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 ShowStatus($"Imported {plan.Files.Count:N0} files: {ConfigPathService.Reference(ConfigRoot, plan.EntryFile)}");
             }

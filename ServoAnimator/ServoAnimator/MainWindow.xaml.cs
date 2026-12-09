@@ -465,6 +465,7 @@ namespace ServoAnimator
             MovieTimeline.RemoveRequested += MovieTimeline_RemoveRequested;
             MovieTimeline.LoopToggleRequested += MovieTimeline_LoopToggleRequested;
             MovieTimeline.IdleRequested += MovieIdleRequested;
+            MovieTimeline.HardwareOutputRequested += MovieHardwareOutputRequested;
             Closed += (_, _) => EndMovieIdle();
             MovieTimeline.AssignTriggerRequested += MovieTimeline_AssignTriggerRequested;
             MovieTimeline.DescriptionEditRequested += index =>
@@ -655,6 +656,7 @@ namespace ServoAnimator
                     MoviePath = _moviePath ?? "",
                     MovieDescription = _movieDescription ?? "",
                     MovieCreatedDate = _movieCreatedDate ?? "",
+                    MovieHardwareDefault = _movieHardwareDefault,
                     MovieItems = _movieItems.Select(i => new MovieSequenceItem
                     {
                         FilePath = i.FilePath,
@@ -662,6 +664,7 @@ namespace ServoAnimator
                         Description = i.Description,
                         IsLooping = i.IsLooping,
                         IdleMood = i.IdleMood,
+                        HardwareOutput = i.HardwareOutput,
                         Trigger = i.Trigger,
                     }).ToList(),
                     MovieSelectedIndex = _movieSelectedIndex,
@@ -722,14 +725,15 @@ namespace ServoAnimator
                 _movieItems.AddRange(snapshot.MovieItems ?? new List<MovieSequenceItem>());
                 _moviePath = string.IsNullOrWhiteSpace(snapshot.MoviePath) ? null : snapshot.MoviePath;
                 _movieDescription = snapshot.MovieDescription ?? "";
+                _movieHardwareDefault = snapshot.MovieHardwareDefault;
+                MovieTimeline.HardwareDefault = _movieHardwareDefault;
                 _movieCreatedDate = string.IsNullOrWhiteSpace(snapshot.MovieCreatedDate)
                     ? DateTime.Today.ToString("yyyy-MM-dd") : snapshot.MovieCreatedDate;
                 _movieSelectedIndex = Math.Clamp(snapshot.MovieSelectedIndex, -1, _movieItems.Count - 1);
                 SetMovieDescriptionText(_movieDescription);
 
-                if (snapshot.Sequence != null)
-                    ApplyRecoveredSequence(snapshot.Sequence, snapshot.SequencePath,
-                                           snapshot.SequenceCursorTime);
+                bool reassignedRobot = snapshot.Sequence != null &&
+                    ApplyRecoveredSequence(snapshot.Sequence, snapshot.SequencePath, snapshot.SequenceCursorTime);
 
                 _pendingMovieSequence = snapshot.Sequence != null &&
                     string.IsNullOrWhiteSpace(snapshot.SequencePath) &&
@@ -743,7 +747,7 @@ namespace ServoAnimator
                 MovieTimeline.SetItems(_movieItems);
                 MovieTimeline.CursorTime = Math.Clamp(snapshot.MovieCursorTime, 0, MovieTimeline.TotalDuration);
                 MovieTimeline.SelectedIndex = _movieSelectedIndex;
-                _savedSequenceFingerprint = snapshot.SequenceWasDirty
+                _savedSequenceFingerprint = snapshot.SequenceWasDirty || reassignedRobot
                     ? "<recovered-sequence>" : CurrentSequenceFingerprint();
                 _savedMovieFingerprint = snapshot.MovieWasDirty
                     ? "<recovered-movie>" : CurrentMovieFingerprint();
@@ -763,12 +767,13 @@ namespace ServoAnimator
             }
         }
 
-        private void ApplyRecoveredSequence(AnimationDocument document, string logicalPath,
+        private bool ApplyRecoveredSequence(AnimationDocument document, string logicalPath,
                                             double initialCursor)
         {
             document ??= new AnimationDocument();
             if (!CommandConflictWindow.Resolve(this, document.Commands))
                 throw new OperationCanceledException("Recovery canceled while resolving redundant commands.");
+            bool reassignedRobot = PromptForMissingSequenceRobot(document);
             StopPlayback();
             _reader?.Dispose();
             _reader = null;
@@ -808,6 +813,7 @@ namespace ServoAnimator
             RefreshAfterEdit();
             SyncScrollBar();
             UpdateTitle();
+            return reassignedRobot;
         }
 
         /// <summary>Apply one preview update to the embedded URDF view and,
@@ -841,7 +847,7 @@ namespace ServoAnimator
                 ForEachHeadView(v => v.SetPoseRgbCommand(string.Empty));
                 var clearPreview = _rgbSimulator.PreviewCommand("ClearAll");
                 ForEachHeadView(v => v.SetRgbRingFrame(clearPreview));
-                if (LiveDrive && _hw.Connected)
+                if (DriveHardwareAllowed && _hw.Connected)
                     _hw.DriveRgb("ClearAll");
                 return;
             }
@@ -855,7 +861,7 @@ namespace ServoAnimator
             // Pose mode follows the same Drive HW rule as the normal RGB grid:
             // preview is always visible in the URDF, physical Arduino output only
             // occurs when Drive HW and hardware connectivity allow it.
-            if (LiveDrive && _hw.Connected)
+            if (DriveHardwareAllowed && _hw.Connected)
                 _hw.DriveRgb(command);
         }
 
@@ -1129,6 +1135,7 @@ namespace ServoAnimator
             if (_meetingActive) StopMeeting();
             if (_speedCalibrationBusy) return;
             StopControllerLibrary();
+            SetMovieHardwareSuppressed(_moviePlaybackActive && !MovieCueUsesHardware(_moviePlaybackIndex));
             ForEachHeadView(v => v.CalibratedMotionPaused = false);
             if (!preservePending) _hardwarePlaybackQueue.ClearPending();
             // Playback always returns the grid to the authored timeline pose;
@@ -1219,6 +1226,7 @@ namespace ServoAnimator
 
         private void StopPlayback(bool cancelPending = true)
         {
+            bool waitingAfterMovieCue = _moviePlaybackActive && !cancelPending;
             EndMovieIdle();
             StopControllerLibrary(cancelPending);
             if (cancelPending) _hardwarePlaybackQueue.ClearPending();
@@ -1236,6 +1244,7 @@ namespace ServoAnimator
                 _moviePlaybackIndex = -1;
                 if (MoviePlayButton != null) MoviePlayButton.Content = "▶ Movie";
             }
+            if (!_changingMovieCue && !waitingAfterMovieCue) SetMovieHardwareSuppressed(false);
         }
 
         /// <summary>
@@ -2583,6 +2592,7 @@ namespace ServoAnimator
         private void RefreshMarkers()
         {
             EnsureInspectDocument();
+            Waveform.TvCueLabels = TimelineTvCues(TimelineVisibleCommands);
             Waveform.MarkerLanes = TimelineVisibleCommands.GroupBy(c => ServoCommand.TimeKey(c.OffsetSeconds))
                 .ToDictionary(g => g.Key, g => g.Select(c => TimelineLanes.For(c.Servo)).Distinct().ToArray());
             Waveform.Markers = TimelineVisibleCommands
@@ -3711,6 +3721,7 @@ namespace ServoAnimator
                     "Preparing sequence and audio…").Clone();
                 bool resolvedConflicts = CommandConflicts.Find(prepared.Commands).Count > 0;
                 if (!CommandConflictWindow.Resolve(this, prepared.Commands)) return false;
+                bool reassignedRobot = !preserveMoviePose && !preservePending && PromptForMissingSequenceRobot(prepared);
                 _reader?.Dispose();
                 _reader = null;
                 _audioPath = null;
@@ -3747,8 +3758,7 @@ namespace ServoAnimator
                 Waveform.AudioOffset = _audioOffset;
                 Waveform.SetAudio(null, null, 0.001, 0);
 
-                var missingClips = RefreshAudioClips();
-                bool hasMissingFiles = missingClips.Count > 0;
+                RefreshAudioClips();
 
                 string storedAudio = !string.IsNullOrWhiteSpace(_doc.AudioFilePath)
                     ? _doc.AudioFilePath : _doc.AudioFile;
@@ -3757,11 +3767,6 @@ namespace ServoAnimator
                 if (!string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate))
                 {
                     LoadAudio(candidate, stopPlayback: false);
-                }
-                else if (!string.IsNullOrWhiteSpace(_doc.AudioFilePath) ||
-                         !string.IsNullOrWhiteSpace(_doc.AudioFile))
-                {
-                    hasMissingFiles = true;
                 }
 
                 Waveform.AudioOffset = _audioOffset;
@@ -3773,14 +3778,14 @@ namespace ServoAnimator
                 if (fitTimeline) Waveform.ZoomToFit();
                 SyncScrollBar();
                 UpdateTitle();
-                _savedSequenceFingerprint = resolvedConflicts ? "<resolved-command-conflicts>" : CurrentSequenceFingerprint();
+                _savedSequenceFingerprint = resolvedConflicts || reassignedRobot ? "<repaired-sequence>" : CurrentSequenceFingerprint();
                 UpdateDocumentStatusIndicators();
                 if (setActiveDocument)
                     _activeDocumentKind = ActiveDocumentKind.Sequence;
                 if (recordRecent)
                     RecordRecentFile(path, ActiveDocumentKind.Sequence, setActiveDocument);
                 ShowStatus($"Sequence loaded: {Path.GetFileName(path)}");
-                if (hasMissingFiles)
+                if (!preserveMoviePose && !preservePending)
                     ScheduleMissingFileRepair();
                 return true;
             }
@@ -4104,8 +4109,9 @@ namespace ServoAnimator
             var sb = new StringBuilder();
             sb.AppendLine(_movieDescription ?? "");
             sb.AppendLine(_movieCreatedDate ?? "");
+            sb.AppendLine(_movieHardwareDefault.ToString());
             foreach (var item in _movieItems)
-                sb.AppendLine((item.FilePath ?? "") + "\t" + (item.IsLooping ? "loop" : "once") + "\t" + (item.Trigger ?? "") + "\t" + item.IdleMood);
+                sb.AppendLine((item.FilePath ?? "") + "\t" + (item.IsLooping ? "loop" : "once") + "\t" + (item.Trigger ?? "") + "\t" + item.IdleMood + "\t" + item.HardwareOutput);
             return sb.ToString();
         }
 
@@ -4172,130 +4178,7 @@ namespace ServoAnimator
         #endregion
 
         // ================================================================
-        #region 8. Undo / Redo (Edit menu, Ctrl+Z / Ctrl+Y)
-        // ================================================================
 
-        private List<ServoCommand> Snapshot() =>
-            _doc.Commands.Select(c => c.Clone()).ToList();
-
-        /// <summary>Push the current command list onto the undo stack.
-        /// Called BEFORE every mutating timeline operation. Any new edit
-        /// invalidates the redo history.</summary>
-        private void PushUndo(string description)
-        {
-            _undoStack.Add(new UndoEntry(Snapshot(),
-                string.IsNullOrWhiteSpace(description) ? "Edit timeline" : description.Trim(), _audioOffset, SplineServosEnabled(), CapturePrimaryAudio(), _doc.UrdfBackgroundFile, CaptureGroupMetadata(), _doc.UrdfRobotModelFile, _doc.UrdfSceneryModelFile, _doc.UrdfSequenceSetup?.ToJson() ?? ""));
-            if (_undoStack.Count > UndoLimit) _undoStack.RemoveAt(0);
-            _redoStack.Clear();
-        }
-
-        private void RestoreSnapshot(List<ServoCommand> snap, bool refresh = true, double? audioOffset = null, List<ServoNames> splines = null, PrimaryAudioSnapshot primaryAudio = null, string backgroundFile = null, GroupMetadata groups = null, string robotModelFile = null, string sceneryModelFile = null, string sequenceSetup = null)
-        {
-            RestoreGroupMetadata(groups);
-            _doc.Commands = snap.Select(c => c.Clone()).ToList();
-            if (backgroundFile != null) _doc.UrdfBackgroundFile = backgroundFile;
-            if (robotModelFile != null) _doc.UrdfRobotModelFile = robotModelFile;
-            if (sceneryModelFile != null) _doc.UrdfSceneryModelFile = sceneryModelFile;
-            if (sequenceSetup != null) _doc.UrdfSequenceSetup = sequenceSetup.Length==0?null:BackdropCommand.Read(sequenceSetup);
-            if (splines != null) ApplySplineSettings(splines);
-            if (audioOffset.HasValue)
-            {
-                _audioOffset = audioOffset.Value;
-                _doc.AudioStartOffsetSeconds = _audioOffset;
-                Waveform.AudioOffset = _audioOffset;
-            }
-            if (primaryAudio != null) RestorePrimaryAudio(primaryAudio);
-            if (refresh) RefreshAfterEdit();
-        }
-
-        private void Undo_CanExecute(object sender, System.Windows.Input.CanExecuteRoutedEventArgs e)
-            => e.CanExecute = _undoStack.Count > 0;
-
-        private void Redo_CanExecute(object sender, System.Windows.Input.CanExecuteRoutedEventArgs e)
-            => e.CanExecute = _redoStack.Count > 0;
-
-        /// <summary>Undo: current state goes to the redo stack, the top undo
-        /// snapshot becomes the timeline.</summary>
-        private void Undo_Executed(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
-        {
-            UndoSteps(1);
-        }
-
-        private void UndoSteps(int requestedSteps)
-        {
-            int steps = Math.Clamp(requestedSteps, 0, _undoStack.Count);
-            if (steps == 0) return;
-
-            string oldestDescription = _undoStack[^steps].Description;
-            for (int i = 0; i < steps; i++)
-            {
-                UndoEntry entry = _undoStack[^1];
-                _undoStack.RemoveAt(_undoStack.Count - 1);
-                _redoStack.Add(new UndoEntry(Snapshot(), entry.Description, _audioOffset, SplineServosEnabled(), CapturePrimaryAudio(), _doc.UrdfBackgroundFile, CaptureGroupMetadata(), _doc.UrdfRobotModelFile, _doc.UrdfSceneryModelFile, _doc.UrdfSequenceSetup?.ToJson() ?? ""));
-                RestoreSnapshot(entry.Commands, refresh: false, audioOffset: entry.AudioOffset, splines: entry.Splines, primaryAudio: entry.PrimaryAudio, backgroundFile: entry.BackgroundFile, groups: entry.Groups, robotModelFile: entry.RobotModelFile, sceneryModelFile: entry.SceneryModelFile, sequenceSetup: entry.SequenceSetup);
-            }
-
-            _restoringHistory = true;
-            try { RefreshAfterEdit(); }
-            finally { _restoringHistory = false; }
-            CommandManager.InvalidateRequerySuggested();
-            ShowStatus(steps == 1
-                ? $"Undid: {oldestDescription}"
-                : $"Undid {steps} actions through: {oldestDescription}");
-        }
-
-        private void UndoHistory_SubmenuOpened(object sender, RoutedEventArgs e)
-        {
-            UndoHistoryMenuItem.Items.Clear();
-            int count = Math.Min(10, _undoStack.Count);
-            if (count == 0)
-            {
-                UndoHistoryMenuItem.Items.Add(new MenuItem
-                {
-                    Header = "No actions to undo",
-                    IsEnabled = false,
-                });
-                return;
-            }
-
-            for (int steps = 1; steps <= count; steps++)
-            {
-                UndoEntry entry = _undoStack[^steps];
-                var item = new MenuItem
-                {
-                    Header = $"{steps}. {entry.Description.Replace("_", "__")}",
-                    ToolTip = steps == 1
-                        ? "Undo this action"
-                        : $"Undo this action and the {steps - 1} newer action(s)",
-                    Tag = steps,
-                };
-                item.Click += UndoHistoryItem_Click;
-                UndoHistoryMenuItem.Items.Add(item);
-            }
-        }
-
-        private void UndoHistoryItem_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is MenuItem { Tag: int steps })
-                UndoSteps(steps);
-        }
-
-        /// <summary>Redo: puts the last undone change back.</summary>
-        private void Redo_Executed(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
-        {
-            if (_redoStack.Count == 0) return;
-            UndoEntry entry = _redoStack[^1];
-            _redoStack.RemoveAt(_redoStack.Count - 1);
-            _undoStack.Add(new UndoEntry(Snapshot(), entry.Description, _audioOffset, SplineServosEnabled(), CapturePrimaryAudio(), _doc.UrdfBackgroundFile, CaptureGroupMetadata(), _doc.UrdfRobotModelFile, _doc.UrdfSceneryModelFile, _doc.UrdfSequenceSetup?.ToJson() ?? ""));
-            if (_undoStack.Count > UndoLimit) _undoStack.RemoveAt(0);
-            _restoringHistory = true;
-            try { RestoreSnapshot(entry.Commands, audioOffset: entry.AudioOffset, splines: entry.Splines, primaryAudio: entry.PrimaryAudio, backgroundFile: entry.BackgroundFile, groups: entry.Groups, robotModelFile: entry.RobotModelFile, sceneryModelFile: entry.SceneryModelFile, sequenceSetup: entry.SequenceSetup); }
-            finally { _restoringHistory = false; }
-            CommandManager.InvalidateRequerySuggested();
-            ShowStatus($"Redid: {entry.Description}");
-        }
-
-        #endregion
 
         // ================================================================
         #region 9. File menu (New / Exit) + About
@@ -4338,6 +4221,7 @@ namespace ServoAnimator
             _moviePlaybackIndex = -1;
             _movieDescription = "";
             _movieCreatedDate = DateTime.Today.ToString("yyyy-MM-dd");
+            _movieHardwareDefault = MovieHardwareOutput.UrdfOnly;
             SetMovieDescriptionText("");
             if (MovieTimeline != null)
             {
@@ -5083,160 +4967,6 @@ namespace ServoAnimator
             return null;
         }
 
-        private List<MissingFileReference> FindMissingFileReferences()
-        {
-            var result = new List<MissingFileReference>();
-            string primaryStored = !string.IsNullOrWhiteSpace(_doc?.AudioFilePath)
-                ? _doc.AudioFilePath : _doc?.AudioFile;
-            if (!string.IsNullOrWhiteSpace(primaryStored) &&
-                ResolveSequenceAudioPath(_doc, _jsonPath ?? "", primaryStored) == null)
-            {
-                result.Add(new MissingFileReference
-                {
-                    Kind = MissingFileKind.PrimaryAudio,
-                    MissingPath = primaryStored,
-                    Owner = _doc,
-                });
-            }
-
-            foreach (var command in _doc?.Commands?.Where(c => c.Servo == ServoNames.Play)
-                         ?? Enumerable.Empty<ServoCommand>())
-            {
-                if (ResolveAudioPath(command.TextValue) != null) continue;
-                result.Add(new MissingFileReference
-                {
-                    Kind = MissingFileKind.InsertedAudio,
-                    MissingPath = command.TextValue ?? "",
-                    Owner = command,
-                });
-            }
-
-            foreach (var item in _movieItems)
-            {
-                if (File.Exists(item.FilePath)) continue;
-                result.Add(new MissingFileReference
-                {
-                    Kind = MissingFileKind.MovieSequence,
-                    MissingPath = item.FilePath ?? "",
-                    Owner = item,
-                });
-            }
-            return result;
-        }
-
-        private void RepairMissingFiles_Click(object sender, RoutedEventArgs e) =>
-            OpenMissingFileRepair(showWhenEmpty: true);
-
-        private void OfferMissingFileRepair() => OpenMissingFileRepair(showWhenEmpty: false);
-
-        private void ScheduleMissingFileRepair()
-        {
-            if (_repairOfferQueued || _repairWindowOpen) return;
-            _repairOfferQueued = true;
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                _repairOfferQueued = false;
-                OfferMissingFileRepair();
-            }));
-        }
-
-        private void OpenMissingFileRepair(bool showWhenEmpty)
-        {
-            if (_repairWindowOpen) return;
-            var missing = FindMissingFileReferences();
-            if (missing.Count == 0)
-            {
-                if (showWhenEmpty)
-                    MessageBox.Show(this, "No missing sequence or audio files were found.",
-                        "Repair Missing Files", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            _repairWindowOpen = true;
-            try
-            {
-                var window = new MissingFileRepairWindow(missing, ConfigRoot) { Owner = this };
-                if (window.ShowDialog() != true) return;
-                ApplyMissingFileRepairs(window.Files);
-            }
-            finally { _repairWindowOpen = false; }
-        }
-
-        private void ApplyMissingFileRepairs(IEnumerable<MissingFileReference> repairs)
-        {
-            bool sequenceChanged = false;
-            bool movieChanged = false;
-            bool primaryRemoved = false;
-
-            foreach (var repair in repairs)
-            {
-                if (!repair.Remove && (string.IsNullOrWhiteSpace(repair.ReplacementPath) ||
-                                       !File.Exists(repair.ReplacementPath)))
-                    continue;
-
-                if (repair.Kind == MissingFileKind.PrimaryAudio)
-                {
-                    sequenceChanged = true;
-                    if (repair.Remove)
-                    {
-                        primaryRemoved = true;
-                        _doc.AudioFile = "";
-                        _doc.AudioFilePath = "";
-                    }
-                    else
-                    {
-                        LoadAudio(repair.ReplacementPath);
-                        _doc.AudioFilePath = ConfigPathService.ToRelative(
-                            ConfigRoot, repair.ReplacementPath);
-                        _doc.AudioFile = Path.GetFileName(repair.ReplacementPath);
-                    }
-                }
-                else if (repair.Kind == MissingFileKind.InsertedAudio &&
-                         repair.Owner is ServoCommand command)
-                {
-                    sequenceChanged = true;
-                    if (repair.Remove) _doc.Commands.Remove(command);
-                    else command.TextValue = ConfigPathService.ToRelative(
-                        ConfigRoot, repair.ReplacementPath);
-                }
-                else if (repair.Kind == MissingFileKind.MovieSequence &&
-                         repair.Owner is MovieSequenceItem item)
-                {
-                    movieChanged = true;
-                    if (repair.Remove)
-                    {
-                        int index = _movieItems.IndexOf(item);
-                        _movieItems.Remove(item);
-                        if (_movieSelectedIndex == index) _movieSelectedIndex = -1;
-                        else if (index >= 0 && _movieSelectedIndex > index) _movieSelectedIndex--;
-                    }
-                    else
-                    {
-                        // Validate that the selected JSON is a sequence before
-                        // accepting it as a movie block replacement.
-                        AnimationDocument.Load(repair.ReplacementPath);
-                        item.FilePath = repair.ReplacementPath;
-                        item.DurationSeconds = SequenceDurationFromPath(repair.ReplacementPath);
-                        item.Description = SequenceDescriptionFromPath(repair.ReplacementPath);
-                    }
-                }
-            }
-
-            if (primaryRemoved)
-            {
-                StopPlayback();
-                _reader?.Dispose();
-                _reader = null;
-                _audioPath = null;
-                _primaryDuration = 0;
-                Waveform.PrimaryAudioName = "";
-                Waveform.SetAudio(null, null, 0.001, 0);
-            }
-            if (sequenceChanged) RefreshAfterEdit();
-            if (movieChanged) RefreshMovieTimelineView();
-            ShowStatus("Missing-file repairs applied");
-        }
-
         /// <summary>Determine the actual sequence length for a movie block.
         /// The saved duration and last command are considered, and available
         /// primary/Play audio files extend the block to their real end.</summary>
@@ -5406,6 +5136,7 @@ namespace ServoAnimator
         private void RefreshMovieTimelineView()
         {
             MovieTimeline.CanCreateSequence = !string.IsNullOrWhiteSpace(_moviePath);
+            MovieTimeline.HardwareDefault = _movieHardwareDefault;
             MovieTimeline.SetItems(_movieItems);
             MovieTimeline.SelectedIndex = _movieSelectedIndex;
             MovieTimeline.CursorTime = Math.Clamp(MovieTimeline.CursorTime, 0, MovieTimeline.TotalDuration);
@@ -5429,6 +5160,10 @@ namespace ServoAnimator
                 audio = BuildAudioFilesHeader().Replace("|", ", ");
             }
             string tip = $"{Path.GetFileName(item.FilePath)}\nDuration: {item.DurationSeconds:0.###} s";
+            string output = MovieHardwareRouting.Effective(item.HardwareOutput, _movieHardwareDefault) == MovieHardwareOutput.HardwareAndUrdf
+                ? "Hardware + URDF" : "URDF Only";
+            tip += "\nOutput: " + output + (item.HardwareOutput == MovieHardwareOutput.UseMovieDefault ? " (movie default)" : "");
+            if (!string.IsNullOrWhiteSpace(item.Trigger)) tip += $"\nTrigger: {item.Trigger}";
             if (!string.IsNullOrWhiteSpace(description)) tip += $"\n{description}";
             if (!string.IsNullOrWhiteSpace(audio)) tip += $"\nAudio: {audio}";
             if (current) tip += SequenceHasUnsavedChanges()
@@ -5525,6 +5260,7 @@ namespace ServoAnimator
                         Description = SequenceDescriptionFromPath(path),
                         IsLooping = i < movie.SequenceLoops.Count && movie.SequenceLoops[i],
                         IdleMood = ExpressiveIdle.For(movie, i),
+                        HardwareOutput = MovieHardwareRouting.For(movie, i),
                         Trigger = i < movie.SequenceTriggers.Count ? movie.SequenceTriggers[i] ?? "" : "",
                     });
                 }
@@ -5538,6 +5274,7 @@ namespace ServoAnimator
                 _pendingMovieSequence = null;
                 _activeDocumentKind = ActiveDocumentKind.Movie;
                 _movieDescription = movie.Description ?? "";
+                _movieHardwareDefault = movie.HardwareOutputDefault;
                 _movieCreatedDate = string.IsNullOrWhiteSpace(movie.CreatedDate)
                     ? DateTime.Today.ToString("yyyy-MM-dd") : movie.CreatedDate;
                 SetMovieDescriptionText(_movieDescription);
@@ -5550,8 +5287,7 @@ namespace ServoAnimator
 
                 if (_movieItems.Count > 0 && File.Exists(_movieItems[0].FilePath))
                     SelectMovieSequence(0, 0, alreadyConfirmed: true);
-                if (missing.Count > 0 || FindMissingFileReferences().Count > 0)
-                    ScheduleMissingFileRepair();
+                ScheduleMissingFileRepair();
                 return true;
             }
             catch (Exception ex)
@@ -5631,6 +5367,8 @@ namespace ServoAnimator
                     Sequences = _movieItems.Select(i => MovieStoredSequencePath(i.FilePath)).ToList(),
                     SequenceLoops = _movieItems.Select(i => i.IsLooping).ToList(),
                     SequenceIdles = _movieItems.Select(i => i.IdleMood).ToList(),
+                    HardwareOutputDefault = _movieHardwareDefault,
+                    SequenceHardwareOutputs = _movieItems.Select(i => i.HardwareOutput).ToList(),
                     SequenceTriggers = _movieItems.Select(i => i.Trigger).ToList(),
                 };
 
@@ -5823,7 +5561,7 @@ namespace ServoAnimator
         private bool SelectMovieSequence(int index, double localTime,
                                          bool alreadyConfirmed = false,
                                          bool preservePose = false,
-                                         bool preservePending = false)
+                                         bool preservePending = false, bool forPlayback = false)
         {
             if (index < 0 || index >= _movieItems.Count) return false;
             string path = _movieItems[index].FilePath;
@@ -5839,15 +5577,28 @@ namespace ServoAnimator
             if (preservePose)
                 CaptureMovieCarryPose();
 
-            StopPlayback(cancelPending: !preservePending);
-            _moviePlaybackActive = false;
-            _moviePlaybackIndex = -1;
-            MoviePlayButton.Content = "▶ Movie";
+            bool startingCue = forPlayback || preservePose;
+            _changingMovieCue = startingCue;
+            bool loaded = false;
+            try
+            {
+                if (startingCue && !MovieCueUsesHardware(index)) SetMovieHardwareSuppressed(true);
+                StopPlayback(cancelPending: !preservePending);
+                _moviePlaybackActive = false;
+                _moviePlaybackIndex = -1;
+                MoviePlayButton.Content = "▶ Movie";
 
-            if (!LoadSequenceFromPath(path, localTime, fitTimeline: true,
-                                      recordRecent: false, setActiveDocument: false,
-                                      preserveMoviePose: preservePose,
-                                      preservePending: preservePending)) return false;
+                loaded = LoadSequenceFromPath(path, localTime, fitTimeline: true,
+                                              recordRecent: false, setActiveDocument: false,
+                                              preserveMoviePose: preservePose,
+                                              preservePending: preservePending);
+                if (!loaded) return false;
+            }
+            finally
+            {
+                _changingMovieCue = false;
+                if (!loaded) SetMovieHardwareSuppressed(false);
+            }
 
             _movieSelectedIndex = index;
             _movieItems[index].DurationSeconds = SequenceDurationFromPath(path);
@@ -5887,6 +5638,8 @@ namespace ServoAnimator
                 return;
             }
 
+            if (!ApplyOpenCommandEditor() || !CheckMovieFiles("Play anyway")) return;
+
             int index = MovieTimeline.IndexAtTime(MovieTimeline.CursorTime);
             if (index < 0) return;
             double local = Math.Clamp(MovieTimeline.CursorTime - MovieTimeline.StartOf(index),
@@ -5905,7 +5658,7 @@ namespace ServoAnimator
                 SetCursor(Math.Min(local, ContentEnd));
                 RefreshMovieTimelineView();
             }
-            else if (!SelectMovieSequence(index, local)) return;
+            else if (!SelectMovieSequence(index, local, forPlayback: true)) return;
 
             _moviePlaybackActive = true;
             _moviePlaybackIndex = index;
@@ -6810,7 +6563,7 @@ namespace ServoAnimator
 
             // Physical hardware: drive the ganged servos when Drive HW is
             // on and the devices connected.
-            if (LiveDrive && _hw.Connected)
+            if (DriveHardwareAllowed && _hw.Connected)
                 _hw.DriveGang(servo, speed, value);
 
             Debug.WriteLine($"MoveServoNow(speed={speed}, servo={servo}, value={value})");
@@ -6829,7 +6582,7 @@ namespace ServoAnimator
             ForEachHeadView(v => { PrepareDirectMotion(v, gang, control, speed); v.SetChildServo(gang, control, value); });
 
             bool centered = ServoCommand.RangeFor(gang).Min < 0;
-            if (LiveDrive && _hw.Connected)
+            if (DriveHardwareAllowed && _hw.Connected)
                 _hw.DriveControlValue(gang, control, speed, value, centered);
 
             Debug.WriteLine($"MoveChildServoNow(gang={gang}, control={control}, value={value})");
@@ -6843,7 +6596,7 @@ namespace ServoAnimator
             if (_speedCalibrationBusy) return;
             ForEachHeadView(v => { ConfigureMotionView(v); v.ConfigureCalibratedSpeed(servo, null, speed); });
             if (speed == ServoSpeed.NoChange) return;
-            if (LiveDrive && _hw.Connected)
+            if (DriveHardwareAllowed && _hw.Connected)
                 _hw.ConfigureGangSpeed(servo, speed);
             Debug.WriteLine($"ConfigureServoSpeedNow(servo={servo}, speed={speed})");
         }
@@ -6857,7 +6610,7 @@ namespace ServoAnimator
             if (_speedCalibrationBusy) return;
             ForEachHeadView(v => { ConfigureMotionView(v); v.ConfigureCalibratedSpeed(gang, control, speed); });
             if (speed == ServoSpeed.NoChange) return;
-            if (LiveDrive && _hw.Connected)
+            if (DriveHardwareAllowed && _hw.Connected)
                 _hw.ConfigureControlSpeed(control, speed);
             Debug.WriteLine($"ConfigureChildServoSpeedNow(gang={gang}, control={control}, speed={speed})");
         }
@@ -6872,7 +6625,7 @@ namespace ServoAnimator
         {
             if (_speedCalibrationBusy) return;
             // Raw PWM to one channel (verify sliders). Drive HW gates it.
-            if (LiveDrive && _hw.Connected)
+            if (DriveHardwareAllowed && _hw.Connected)
                 _hw.DriveControlPwm(control, pwm);
 
             Debug.WriteLine($"MoveRobotControlNow(control={control}, pwm={pwm})");
@@ -6888,7 +6641,7 @@ namespace ServoAnimator
             if (_speedCalibrationBusy) return;
             // RGB editor text remains Red,Green,Blue. HardwareManager rotates
             // color-bearing commands to Green,Red,Blue on the Arduino wire.
-            if (LiveDrive && _hw.Connected && servo == ServoNames.RGBCommand)
+            if (DriveHardwareAllowed && _hw.Connected && servo == ServoNames.RGBCommand)
                 _hw.DriveRgb(textValue);
 
             if (servo == ServoNames.RGBCommand)
@@ -6914,7 +6667,7 @@ namespace ServoAnimator
             if (commandsAtOffset.Length == 0) return;
             if (_controllerPlaybackSource.HasValue && !AllowControllerTargets(commandsAtOffset)) { PausePlayback(); return; }
             // Drive the physical robot during playback when Drive HW is On.
-            if (LiveDrive && _hw.Connected && PlaybackOutputAllowed(true))
+            if (DriveHardwareAllowed && _hw.Connected && PlaybackOutputAllowed(true))
             {
                 // Commands are immutable for the device worker even if the
                 // editor is modified while an output batch is pending.
@@ -6944,6 +6697,7 @@ namespace ServoAnimator
         {
             foreach (var c in commandsAtOffset)
             {
+                if (_movieHardwareSuppressed) return;
                 if (c.Servo == ServoNames.Play || ServoCommand.IsUrdfOnly(c.Servo)) continue;
 
                 if (c.Disable)

@@ -1,6 +1,6 @@
 # URDF body controls
 
-Config > URDF Configuration has separate Current Head configuration and Body show/hide sections. Use Config > URDF Scene Setup > Robot > Change Robot Model… to load the full-body johnny5_head.urdf and display these joints. A head-only URDF has no body joints to move.
+Config > URDF Configuration has separate Current Head configuration and Body show/hide sections. Choose a full-body model such as **Light Weight**, **Medium Weight**, or **Full Detail** in the sequence’s **Robot Model** list to display these joints. A head-only URDF has no body joints to move.
 
 The 38 independent body controls and two hand gangs begin with B_. They appear at the bottom of the Command Editor Control or Action picklist and after the ordinary controls/actions in both controller mapping target lists. They are unavailable to face tracking and are never sent to hardware, including when Drive HW is on. Hardware animation exports omit them; editable sequences preserve them.
 

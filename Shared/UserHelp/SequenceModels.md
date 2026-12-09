@@ -1,7 +1,7 @@
-# Sequence robot and URDF background
+# Sequence robot and starting background
 
-Use **Robot Model** and **URDF Background** beside the sequence name to change the robot or 3D scenery for the current sequence. Stop playback, recording and Meeting before changing either choice. The model loads when selected.
+Use **Robot Model** beside the sequence name to choose an installed model. Stop playback, recording and Meeting before changing it. **Use editor model** inherits the editor’s selection. Save the sequence to keep an explicit choice.
 
-These choices apply throughout that sequence, including saved scenes and background cues on its timeline. Camera framing, robot placement, props and commands stay as authored. Save the sequence to retain the choices. Other sequences and saved scenes are unchanged.
+Use **Starting background** for the opening environment. Choose **Use editor default** to inherit it, or choose a background type and pick a scenery or image file. **Setup…** opens the detailed starting settings. Timeline background and scene cues take over at their own times.
 
-Choose **Use scene model** or **Use scene background** to return that setting to the sequence's original scene and timeline choices. Both changes support Undo and Redo. A different robot's geometry can require adjusting a saved prop grip.
+See [Sequence Setup and Scene Presets](SequenceSetup.md) for model configuration, presets and portability.

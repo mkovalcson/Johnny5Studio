@@ -46,7 +46,7 @@ internal static partial class Program
         void Rejected(string zip, string root, ProjectPackageKind kind, string label)
         {
             var before = Snapshot(root); bool rejected = false;
-            try { using var plan = ProjectPackageImport.Prepare(zip, root, kind); } catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or OverflowException) { rejected = true; }
+            try { using var plan = EditorPackages.Prepare(zip, root, kind); } catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or OverflowException) { rejected = true; }
             Check(rejected, label); Same(before, root, label + " leaves destination files unchanged");
         }
         try
@@ -108,9 +108,9 @@ internal static partial class Program
             var portableMovie = new MovieDocument { Description = "Portable show", CreatedDate = "2024-03-04", Sequences = new() { Path.GetRelativePath(source, first), second, "Travel/A.json" }, SequenceLoops = new() { true, false, false }, SequenceTriggers = new() { "Ctrl+5", "", "Alt+6" } }; File.WriteAllText(movie, JsonSerializer.Serialize(portableMovie, ProjectPackage.JsonOptions));
             var originals = Snapshot(source); string robotBytes = File.ReadAllText(robot);
             string movieZip = Path.Combine(fixture, "show.zip"), sequenceZip = Path.Combine(fixture, "sequence.zip"), modelZip = Path.Combine(fixture, "model.zip");
-            int count = ProjectPackage.Export(source, movie, movieZip, ProjectPackageKind.Movie);
-            ProjectPackage.Export(source, first, sequenceZip, ProjectPackageKind.Sequence);
-            ProjectPackage.Export(source, robot, modelZip, ProjectPackageKind.UrdfModel);
+            int count = EditorPackages.Export(source, movie, movieZip, ProjectPackageKind.Movie);
+            EditorPackages.Export(source, first, sequenceZip, ProjectPackageKind.Sequence);
+            EditorPackages.Export(source, robot, modelZip, ProjectPackageKind.UrdfModel);
             Same(originals, source, "Export does not change source documents, scenes or media");
             Check(File.ReadAllText(robot) == robotBytes, "URDF export does not change the source model");
             var movieIndex = Index(movieZip);
@@ -126,18 +126,34 @@ internal static partial class Program
             Check(modelIndex.Files.All(f => !new[] { "readme.md", "source.step", "unused.obj", "source.blend", "unused.stl", "old.backfaces.bin" }.Contains(Path.GetFileName(f.Path))), "Documentation, drawings, unused meshes/frames and stale masks are excluded even inside Meshes");
             string backdropModel = Path.Combine(modelFolder, "backdrop.urdf"), backdropZip = Path.Combine(fixture, "backdrop.zip");
             File.WriteAllText(backdropModel, "<robot name='stage'><link name='screen'><visual><geometry><box size='1 1 1'/></geometry></visual></link></robot>");
-            ProjectPackage.Export(source, backdropModel, backdropZip, ProjectPackageKind.UrdfModel);
+            EditorPackages.Export(source, backdropModel, backdropZip, ProjectPackageKind.UrdfModel);
             Check(Index(backdropZip).Files.Count == 1, "A scenery model sharing the robot folder does not collect unrelated robot clips or tread frames");
             string legacyZip = Tamper(modelZip, (m, data) =>
             {
                 m.Version = 1; byte[] bytes = Encoding.UTF8.GetBytes("legacy documentation"); string path = Path.GetDirectoryName(m.EntryFile).Replace('\\', '/') + "/Meshes/old-notes.md";
                 data.Add("Config/" + path, bytes); m.Files.Add(new ProjectPackageFile { Path = path, Role = "ModelAsset", Size = bytes.Length, ModifiedUtc = DateTimeOffset.UtcNow, Sha256 = ProjectPackage.Hash(bytes) });
             });
-            using (var legacy = ProjectPackageImport.Prepare(legacyZip, target, ProjectPackageKind.UrdfModel))
+            using (var legacy = EditorPackages.Prepare(legacyZip, target, ProjectPackageKind.UrdfModel))
                 Check(legacy.Files.Any(f => f.FileName.EndsWith("old-notes.md")), "Original version 1 URDF ZIPs remain importable with their reviewed legacy contents");
             File.Move(robot, robot + ".source"); // Make the source model unavailable, as on a receiving computer.
             Rejected(movieZip, target, ProjectPackageKind.Movie, "Missing installed models prevent movie import before any writes");
-            using (var plan = ProjectPackageImport.Prepare(modelZip, target, ProjectPackageKind.UrdfModel))
+
+            string replacementRobot = Path.Combine(target, "Models", "Robots", "Alternate", "robot.urdf");
+            Directory.CreateDirectory(Path.GetDirectoryName(replacementRobot));
+            File.WriteAllText(replacementRobot, "<robot name='alternate'><link name='replacement'/></robot>");
+            var models = movieIndex.Models;
+            Check(models.Count == 1 && ProjectPackage.ModelIdentity(replacementRobot) != models[0].Identity,
+                "The replacement fixture is a different robot from the package model.");
+            var replace = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [models[0].Reference] = replacementRobot };
+            using (var alternate = EditorPackages.Prepare(movieZip, target, ProjectPackageKind.Movie, replace))
+            {
+                var preparedSequence = alternate.Files.First(f => f.File.Role == "Sequence" && f.FileName == "Projects/Travel/A.json");
+                var staged = AnimationDocument.Load(preparedSequence.Staged);
+                Check(ConfigPathService.Resolve(target, staged.UrdfRobotModelFile) == replacementRobot,
+                    "An explicitly chosen installed model is written into the staged sequence.");
+                Check(!File.Exists(alternate.EntryFile), "Choosing a model does not install the package before overwrite review.");
+            }
+            using (var plan = EditorPackages.Prepare(modelZip, target, ProjectPackageKind.UrdfModel))
             {
                 Check(!plan.Overwrites.Any(), "First model import has no replacements"); plan.Commit();
                 Check(ProjectPackage.ModelIdentity(plan.EntryFile) == identity, "Relocated model identity survives absolute file URI rewriting");
@@ -156,7 +172,7 @@ internal static partial class Program
                 model.SetTreadTravel(.1, .1);
             }
             var installed = Snapshot(target);
-            using (var canceled = ProjectPackageImport.Prepare(movieZip, target, ProjectPackageKind.Movie))
+            using (var canceled = EditorPackages.Prepare(movieZip, target, ProjectPackageKind.Movie))
             {
                 Check(canceled.Files.Any(f => f.File.Path.EndsWith("hidden.wav")) && canceled.Files.Any(f => f.File.Path.EndsWith("external.wav")), "Hidden trimmed commands and external effect audio are included");
             }
@@ -166,7 +182,7 @@ internal static partial class Program
             string oldMovie = Path.Combine(target, "Projects", "Travel", "Show.movie.json"); File.WriteAllText(oldMovie, "original movie");
             var oldTime = new DateTime(2011, 2, 3, 4, 5, 6, DateTimeKind.Utc);
             foreach (string file in new[] { oldSequence, oldAudio, oldMovie }) File.SetLastWriteTimeUtc(file, oldTime);
-            using (var plan = ProjectPackageImport.Prepare(movieZip, target, ProjectPackageKind.Movie))
+            using (var plan = EditorPackages.Prepare(movieZip, target, ProjectPackageKind.Movie))
             {
                 Check(plan.Overwrites.Count() == 3 && plan.Overwrites.All(f => f.ModifiedUtc == oldTime), "Review lists every replacement with existing modification dates");
                 var audioReview = plan.Files.Single(f => f.Destination == oldAudio);
@@ -177,13 +193,13 @@ internal static partial class Program
             }
             File.WriteAllText(oldSequence, "original sequence"); File.SetLastWriteTimeUtc(oldSequence, oldTime);
             var beforeRollback = Snapshot(target);
-            using (var plan = ProjectPackageImport.Prepare(movieZip, target, ProjectPackageKind.Movie))
+            using (var plan = EditorPackages.Prepare(movieZip, target, ProjectPackageKind.Movie))
             using (var locked = new FileStream(oldMovie, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 bool failed = false; try { plan.Commit(); } catch (IOException) { failed = true; }
                 Check(failed, "A locked replacement fails the import"); Same(beforeRollback, target, "Failed import restores overwritten files and removes newly installed files");
             }
-            using (var plan = ProjectPackageImport.Prepare(movieZip, target, ProjectPackageKind.Movie))
+            using (var plan = EditorPackages.Prepare(movieZip, target, ProjectPackageKind.Movie))
             {
                 plan.Commit();
                 Check(plan.Files.All(f => File.GetLastWriteTimeUtc(f.Destination) == f.File.ModifiedUtc.UtcDateTime), "Import preserves incoming modification timestamps exactly");
@@ -204,7 +220,7 @@ internal static partial class Program
                 string tvMedia = TvShowCommand.Read(imported.Commands.Single(c => c.Servo == ServoNames.TvShow).TextValue).FullPath(target);
                 Check(File.Exists(firingSound) && ProjectPackage.HashFile(firingSound) == ProjectPackage.HashFile(externalSound) && File.Exists(tvMedia) && ProjectPackage.HashFile(tvMedia) == ProjectPackage.HashFile(video), "Movie import preserves the actual laser sound and TV video bytes at their rewritten paths");
             }
-            using (var plan = ProjectPackageImport.Prepare(sequenceZip, target, ProjectPackageKind.Sequence))
+            using (var plan = EditorPackages.Prepare(sequenceZip, target, ProjectPackageKind.Sequence))
             { Check(plan.Kind == ProjectPackageKind.Sequence && plan.Files.All(f => f.File.Role != "Movie"), "Sequence packages import independently without a movie"); plan.Commit(); }
             Check(!Directory.GetDirectories(target, ".j5-import-*").Any(), "Successful and rolled-back imports remove transaction folders");
             Rejected(sequenceZip, target, ProjectPackageKind.Movie, "Wrong package type is rejected");
@@ -217,7 +233,7 @@ internal static partial class Program
             Rejected(Tamper(movieZip, (m, data) => data.Remove("Config/" + m.Files[0].Path)), target, ProjectPackageKind.Movie, "Missing ZIP payloads are rejected");
             var missing = new AnimationDocument { AudioFilePath = "missing.wav", Commands = new() }; string missingFile = Path.Combine(source, "Projects", "missing.json"); missing.Save(missingFile);
             string untouchedZip = Path.Combine(fixture, "keep.zip"); File.WriteAllText(untouchedZip, "original ZIP"); bool missingFailed = false;
-            try { ProjectPackage.Export(source, missingFile, untouchedZip, ProjectPackageKind.Sequence); } catch (FileNotFoundException) { missingFailed = true; }
+            try { EditorPackages.Export(source, missingFile, untouchedZip, ProjectPackageKind.Sequence); } catch (FileNotFoundException) { missingFailed = true; }
             Check(missingFailed && File.ReadAllText(untouchedZip) == "original ZIP", "Missing dependencies never replace an existing export with an incomplete ZIP");
             var app = new App(); app.InitializeComponent(); DisableTestStartup(app);
             string reloadImage = Path.Combine(target, "reload.png");
@@ -244,7 +260,7 @@ internal static partial class Program
                 "Background reload reads replacement image bytes at the same path");
             Check(Pixel((System.Windows.Media.Imaging.BitmapSource)oldLcd)[2] == 255 && Pixel((System.Windows.Media.Imaging.BitmapSource)newLcd)[0] == 255,
                 "LCD reload clears rendered and source image caches after replacement");
-            using (var plan = ProjectPackageImport.Prepare(movieZip, target, ProjectPackageKind.Movie))
+            using (var plan = EditorPackages.Prepare(movieZip, target, ProjectPackageKind.Movie))
             {
                 var review = new PackageImportReviewWindow(plan);
                 var grid = SceneDescendants(review).OfType<DataGrid>().Single();

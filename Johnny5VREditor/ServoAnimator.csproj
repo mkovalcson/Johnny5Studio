@@ -76,6 +76,7 @@
   <ItemGroup><ProjectReference Include="../Shared/Configuration/J5Studio.Configuration.csproj" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../Shared/Animation/J5Studio.Animation.csproj" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../Shared/Pose/J5Studio.Pose.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Shared/Packaging/J5Studio.Packaging.csproj" /></ItemGroup>
 <ItemGroup><Compile Include="../Shared/EditorChecks/PairedBodyEditorChecks.cs" Link="Checks/PairedBodyEditorChecks.cs" /></ItemGroup>
 <ItemGroup><Compile Include="../Shared/EditorUI/*.cs" Link="SharedUI/%(Filename)%(Extension)" /></ItemGroup>
 <ItemGroup><Compile Include="../Shared/EditorChecks/SequenceInsertionChecks.cs" Link="Checks/SequenceInsertionChecks.cs" /></ItemGroup>

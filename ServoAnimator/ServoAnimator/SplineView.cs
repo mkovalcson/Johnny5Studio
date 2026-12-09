@@ -83,7 +83,7 @@ namespace ServoAnimator
 
     // ==================== the control ====================
 
-    public class SplineView : SKElement
+    public partial class SplineView : SKElement
     {
         private readonly TimelineDrawingCache _drawingCache = new();
         public new void InvalidateVisual() { _drawingCache.Invalidate(); _cursorPresenter?.Update(); base.InvalidateVisual(); }
@@ -115,7 +115,18 @@ namespace ServoAnimator
 
         /// <summary>The waveform to forward zoom/pan gestures to, keeping the
         /// two areas driving each other.</summary>
-        public WaveformView SyncTarget { get; set; }
+        private WaveformView _syncTarget;
+        public WaveformView SyncTarget
+        {
+            get => _syncTarget;
+            set
+            {
+                if (_syncTarget != null) _syncTarget.MediaLanesChanged -= InvalidateVisual;
+                _syncTarget = value;
+                if (_syncTarget != null) _syncTarget.MediaLanesChanged += InvalidateVisual;
+                InvalidateVisual();
+            }
+        }
 
         /// <summary>Left click: move the cursor (handled by MainWindow).</summary>
         public event Action<double> TimeClicked;
@@ -186,7 +197,6 @@ namespace ServoAnimator
 
         private const float HitRadius = 7f;  // px tolerance for grabbing points/lines
         private const float CursorHitRadius = 7f;
-        private const float Pad = 8f;        // vertical padding (matches rendering)
 
         private System.Windows.Point _panStart;
         private double _panStartView;
@@ -208,7 +218,6 @@ namespace ServoAnimator
 
             float w = (float)ActualWidth;
             float h = (float)ActualHeight;
-            float pad = Pad;   // vertical padding inside the strip
 
             _drawingCache.Draw(canvas, e.Info,
                 (e.Info.Width, e.Info.Height, w, h, ViewStart, PixelsPerSecond, ThemeManager.CurrentTheme, CombinedMode),
@@ -221,12 +230,15 @@ namespace ServoAnimator
                     {
                         for (int lane = 0; lane < 3; lane++)
                         {
-                            background.Save(); background.Translate(0, lane * h / 3 + 44);
-                            DrawValueGrid(background, w, Math.Max(18, h / 3 - 70)); background.Restore();
+                            var (top, height) = GraphBounds(lane);
+                            background.Save();
+                            background.Translate(0, top);
+                            DrawValueGrid(background, w, height);
+                            background.Restore();
                         }
                     }
-                    else DrawValueGrid(background, w, h);
-                    foreach (var c in Curves.Where(c => c.Visible && IncludesServo(c.Servo))) DrawCurve(background, c, w, h, pad);
+                    else DrawValueGrid(background, w, GraphBounds(-1).Height);
+                    foreach (var c in Curves.Where(c => c.Visible && IncludesServo(c.Servo))) DrawCurve(background, c, w);
                 });
             canvas.Scale(scale);
 
@@ -264,9 +276,6 @@ namespace ServoAnimator
             }
         }
 
-        internal static float StandardValueY(double value, float height) =>
-            (float)(height - Pad - (value + 100) / 200 * (height - 2 * Pad));
-
         /// <summary>Reference lines for the usual -100..100 range. Other ranges
         /// still normalize to the same graph height; their exact values are shown on hover.</summary>
         private void DrawValueGrid(SKCanvas canvas, float width, float height)
@@ -296,26 +305,31 @@ namespace ServoAnimator
         /// own range over the strip height).</summary>
         private float YOf(SplineCurve c, double v)
         {
-            float h = ThreeLanes ? Math.Max(18, (float)ActualHeight / 3 - 70) : (float)ActualHeight;
-            float top = ThreeLanes ? TimelineLanes.For(c.Servo) * (float)ActualHeight / 3 + 44 : 0;
-            double norm = Math.Clamp((v - c.Min) / Math.Max(1e-9, c.Max - c.Min), 0, 1);
-            return top + (float)(h - Pad - norm * (h - 2 * Pad));
+            var (top, height) = GraphBounds(ThreeLanes ? TimelineLanes.For(c.Servo) : -1);
+            return top + PlotValueY(c, v, height);
+        }
+
+        private static float PlotValueY(SplineCurve curve, double value, float height)
+        {
+            double norm = Math.Clamp((value - curve.Min) / Math.Max(1e-9, curve.Max - curve.Min), 0, 1);
+            return StandardValueY(-100 + 200 * norm, height);
         }
 
         /// <summary>Screen Y -> servo value (inverse of YOf, clamped).</summary>
         private double VOf(SplineCurve c, double y)
         {
-            float h = ThreeLanes ? Math.Max(18, (float)ActualHeight / 3 - 70) : (float)ActualHeight;
-            if (ThreeLanes) y -= TimelineLanes.For(c.Servo) * ActualHeight / 3 + 44;
-            double norm = (h - Pad - y) / Math.Max(1e-9, h - 2 * Pad);
+            var (top, height) = GraphBounds(ThreeLanes ? TimelineLanes.For(c.Servo) : -1);
+            float pad = GraphPadding(height);
+            double norm = (top + height - pad - y) / Math.Max(1e-9, height - 2 * pad);
             return c.Min + Math.Clamp(norm, 0, 1) * (c.Max - c.Min);
         }
 
-        private void DrawCurve(SKCanvas canvas, SplineCurve c, float w, float h, float pad)
+        private void DrawCurve(SKCanvas canvas, SplineCurve c, float w)
         {
             if (c.T.Length == 0) return;
 
-            float YOf(double v) => this.YOf(c, v);
+            var (top, height) = GraphBounds(ThreeLanes ? TimelineLanes.For(c.Servo) : -1);
+            float YOf(double v) => top + PlotValueY(c, v, height);
 
             using var line = new SKPaint
             {
@@ -498,7 +512,7 @@ namespace ServoAnimator
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) return false;
             if (SyncTarget != null && System.Windows.Media.VisualTreeHelper.GetParent(this) is System.Windows.DependencyObject parent &&
                 ReferenceEquals(parent, System.Windows.Media.VisualTreeHelper.GetParent(SyncTarget)) &&
-                SyncTarget.ClipHandleAt(TranslatePoint(point, SyncTarget)) != null) return false;
+                SyncTarget.IsInMediaLane(TranslatePoint(point, SyncTarget).Y)) return false;
             return HitPoint(point, out _) != null || HitLine(point, out _, out _) != null;
         }
 

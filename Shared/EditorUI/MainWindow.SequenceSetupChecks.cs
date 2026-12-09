@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
@@ -72,7 +72,7 @@ public partial class MainWindow
         check(SequenceBackgroundTypePicker.SelectedIndex==2 && SequenceBackgroundPicker.Visibility==Visibility.Visible,
             "Sequence controls show the matching 2D backdrop selector for a saved image default.");
         string package=Path.Combine(root,"starting-settings.zip");
-        ProjectPackage.Export(root,sequence,package,ProjectPackageKind.Sequence);
+        EditorPackages.Export(root,sequence,package,ProjectPackageKind.Sequence);
         using(var zip=System.IO.Compression.ZipFile.OpenRead(package))
             check(zip.Entries.Any(e=>e.FullName.EndsWith("test.png")),"Sequence packages include the starting 2D backdrop image.");
         var cloned=loaded.Clone();cloned.UrdfSequenceSetup.Framing.HorizontalPercent=99;

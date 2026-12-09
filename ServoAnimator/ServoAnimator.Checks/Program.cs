@@ -122,6 +122,41 @@ internal static partial class Program
                 BackdropImageChecks();
                 Console.WriteLine($"PASS: {_checks} backdrop image import, portability, persistence and UI assertions.");
             }
+            else if (args.Contains("--timeline-icons"))
+            {
+                MovieDescriptionLinks();
+                DescriptionHeaderIcons();
+                var method = typeof(MainWindow).GetMethod("TimelineTvCues", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                var cues = (Dictionary<double, string>)method.Invoke(null, new object[] { new[]
+                {
+                    new ServoCommand { Servo = ServoNames.TvShow, OffsetSeconds = 2, TextValue = new TvShowCommand { Path = "TvMedia/Monitor.mp4" }.ToJson() },
+                    new ServoCommand { Servo = ServoNames.TvShow, OffsetSeconds = 3, TextValue = new TvShowCommand().ToJson() },
+                    new ServoCommand { Servo = ServoNames.TvShow, OffsetSeconds = 4, Disable = true },
+                    new ServoCommand { Servo = ServoNames.VideoClip, OffsetSeconds = 5, TextValue = new VideoClipCommand { Path = "VideoMedia/Transfer.mp4" }.ToJson() }
+                } });
+                Check(cues.Count == 2 && cues[2] == "Monitor.mp4" && cues[3] == "Blank screen", "TV marker labels identify screen cues without counting backdrop videos or disabled cues.");
+                Console.WriteLine($"PASS: {_checks} timeline icon assertions.");
+            }
+            else if (args.Contains("--timeline-media"))
+            {
+                TimelineMediaLanes();
+                Console.WriteLine($"PASS: {_checks} timeline media lane assertions.");
+            }
+            else if (args.Contains("--movie-hardware-output"))
+            {
+                MovieHardwareOutputChecks();
+                Console.WriteLine($"PASS: {_checks} movie hardware output assertions.");
+            }
+            else if (args.Contains("--sequence-file-repair"))
+            {
+                SequenceFileRepairChecks();
+                Console.WriteLine($"PASS: {_checks} sequence file repair assertions.");
+            }
+            else if (args.Contains("--missing-sequence-robot"))
+            {
+                MissingSequenceRobotChecks();
+                Console.WriteLine($"PASS: {_checks} missing sequence robot assertions.");
+            }
             else if (args.Contains("--project-packages"))
             {
                 ProjectPackageChecks();
@@ -1069,6 +1104,78 @@ internal static partial class Program
         }
     }
 
+    private static void TimelineMediaLanes()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        const float plotHeight = 360;
+        const float topMargin = 44;
+        var wave = new WaveformView { CombinedPresentation = true };
+        var spline = new SplineView { CombinedMode = true, SyncTarget = wave };
+        var audio = new AudioClipVisual { Name = "dialogue.wav", Duration = 2 };
+        var video = new VideoClipVisual { Name = "backdrop.mp4", Duration = 2 };
+        var bounds = typeof(SplineView).GetMethod("GraphBounds", flags);
+        var offsetRect = typeof(WaveformView).GetMethod("OffsetHandleRect", flags);
+
+        void Arrange(System.Windows.FrameworkElement view, float height)
+        {
+            view.Measure(new System.Windows.Size(800, height));
+            view.Arrange(new System.Windows.Rect(0, 0, 800, height));
+        }
+
+        double BottomValueY(int lane, float margin)
+        {
+            var (top, height) = ((float, float))bounds.Invoke(spline, new object[] { lane });
+            return margin + top + SplineView.StandardValueY(-100, height);
+        }
+
+        Arrange(wave, plotHeight);
+        Arrange(spline, plotHeight - topMargin - WaveformView.AxisHeight);
+        float axisTop = plotHeight - WaveformView.AxisHeight;
+        Check(wave.MediaLaneHeight(-1) == 0, "Empty timeline reserves media space");
+        wave.PrimaryAudioName = "primary.wav";
+        float audioHeight = wave.MediaLaneHeight(0);
+        var primary = (SKRect)offsetRect.Invoke(wave, null);
+        Check(audioHeight > 0 && primary.Top > BottomValueY(-1, topMargin) && primary.Bottom < axisTop,
+            "Primary audio handle is not between the combined plot and ruler");
+
+        wave.AudioClips = new() { audio };
+        wave.VideoClips = new() { video };
+        float videoHeight = wave.MediaLaneHeight(2);
+        float boundary = axisTop - videoHeight;
+        float x = wave.XAtTime(0) + 4;
+        Check(wave.ClipHandleAt(new System.Windows.Point(x, boundary - 8)) == audio &&
+            wave.VideoClipAt(new System.Windows.Point(x, boundary + 8)) == video,
+            "Combined hit targets do not stack audio above video");
+        Check(wave.ClipHandleAt(new System.Windows.Point(x, BottomValueY(-1, topMargin))) == null &&
+            wave.VideoClipAt(new System.Windows.Point(x, boundary - 1)) == null &&
+            wave.VideoClipAt(new System.Windows.Point(x, axisTop)) == null,
+            "A clip hit target overlaps the command values, another media lane, or the ruler");
+        Check(!wave.IsInMediaLane(boundary - audioHeight - 1) && wave.IsInMediaLane(boundary - 1) &&
+            wave.IsInMediaLane(boundary + 1), "Spline hit testing does not exclude both media lanes");
+        Check(wave.CommandStemEnd(0) == BottomValueY(-1, topMargin), "Combined command stems do not end at -100");
+
+        wave.PrimaryAudioName = "";
+        wave.AudioClips = new();
+        Check(wave.MediaLaneHeight(-1) == videoHeight && wave.VideoClipAt(new System.Windows.Point(x, boundary + 8)) == video &&
+            BottomValueY(-1, topMargin) > boundary - audioHeight,
+            "An empty audio lane still occupies space above video");
+
+        wave.AudioClips = new() { audio };
+        wave.ThreeLanes = spline.ThreeLanes = true;
+        Arrange(spline, plotHeight);
+        float headAxisTop = plotHeight / 3 - WaveformView.AxisHeight;
+        Check(BottomValueY(0, 0) < headAxisTop - audioHeight &&
+            wave.ClipHandleAt(new System.Windows.Point(x, headAxisTop - 8)) == audio,
+            "Split view audio is not between the head plot and its ruler");
+        Check(BottomValueY(2, 0) < boundary && wave.VideoClipAt(new System.Windows.Point(x, boundary + 8)) == video,
+            "Split view video is not between the scene plot and its ruler");
+        for (int lane = 0; lane < 3; lane++)
+            Check(wave.CommandStemEnd(lane) == BottomValueY(lane, 0), $"Split lane {lane} command stems do not end at -100");
+
+        wave.ThreeLanes = wave.CombinedPresentation = false;
+        Check(wave.CommandStemEnd(0) == boundary - audioHeight, "Separate waveform stems extend into the media lanes");
+    }
+
     private static void TimelineInteractionChanges()
     {
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -1166,14 +1273,14 @@ internal static partial class Program
         Check(topic?.Id == "step-by-step", "Step-by-step tutorial is missing from the Help contents");
         Check(catalog.Search("tutorial").Any(t => t.Id == topic.Id), "Tutorial is not searchable");
         var text = catalog.Read(topic);
-        Check(text.Contains("FirstAnimation.md") && text.Contains("SceneGuide.md") && text.Contains("Saving.md"),
+        Check(text.Contains("FirstAnimation.md") && text.Contains("SceneGuide.md") && text.Contains("Saving.md") && text.Contains("SequenceSetup.md"),
             "Workflow guide index is missing core task links");
         Check(catalog.Read(catalog.Find("first-animation")).Contains("Config > Set Paths") &&
-            catalog.Read(catalog.Find("scene-guide")).Contains("Change Robot Model…") &&
-            catalog.Read(catalog.Find("scene-guide")).Contains("Choose Scene…"),
+            catalog.Read(catalog.Find("scene-guide")).Contains("Apply to sequence") &&
+            catalog.Read(catalog.Find("scene-guide")).Contains("Choose backdrop URDF…"),
             "Task guides do not match the current setup and scene-loading controls");
-        Check(catalog.Topics.All(t => !string.IsNullOrWhiteSpace(t.Category)) && catalog.Topics.Select(t => t.Category).Distinct().Count() == 7,
-            "Help topics are not organized into the seven workflow sections");
+        Check(catalog.Topics.All(t => !string.IsNullOrWhiteSpace(t.Category)) && catalog.Topics.Select(t => t.Category).Distinct().Count() == 9,
+            "Help topics are not organized into the nine workflow sections");
         Check(catalog.Search("overview").Any(t => t.Id == "getting-started"),
             "Help search must match indexed keywords even when absent from the body");
         Check(catalog.Topics.Select(t => t.Id).Distinct().Count() == catalog.Topics.Count,
@@ -1189,7 +1296,7 @@ internal static partial class Program
         try
         {
             var topicList = (System.Windows.Controls.ListBox)window.FindName("TopicList");
-            Check(((System.ComponentModel.ICollectionView)topicList.ItemsSource).Groups.Count == 7,
+            Check(((System.ComponentModel.ICollectionView)topicList.ItemsSource).Groups.Count == 9,
                 "The Help contents actually displays grouped sections");
             var linkedDocument = window.MarkdownToFlowDocument("Open [Scene Setup](UrdfFraming.md).");
             var link = linkedDocument.Blocks.OfType<System.Windows.Documents.Paragraph>().Single().Inlines
@@ -1482,22 +1589,64 @@ internal static partial class Program
         {
             var view = new MovieTimelineView();
             view.SetItems(new[] { new MovieSequenceItem { FilePath = "test.json", DurationSeconds = 2, Description = description } });
+            view.SelectedIndex = 0;
             view.Measure(new System.Windows.Size(width, 64));
             view.Arrange(new System.Windows.Rect(0, 0, width, 64));
             var drawing = new System.Windows.Media.DrawingGroup();
             using (var dc = drawing.Open()) render.Invoke(view, new object[] { dc });
             var regions = (Dictionary<int, System.Windows.Media.Geometry>)regionsField.GetValue(view);
-            Check(regions.Count == 1, "A blank or truncated movie description lost its edit link");
+            Check(regions.Count == 1, "A blank or truncated movie description lost its pencil");
             var bounds = regions[0].Bounds;
             Check(!bounds.IsEmpty && bounds.Left >= 7 && bounds.Right <= view.XAtTime(view.TotalDuration) - 10 && bounds.Bottom <= 54,
                 "Movie description edit link escaped the block's description area");
             var center = new System.Windows.Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
-            Check((int)hitTest.Invoke(view, new object[] { center }) == 0, "Movie description edit text is not clickable");
+            Check((int)hitTest.Invoke(view, new object[] { center }) == 0, "Movie description pencil is not clickable");
             Check((int)hitTest.Invoke(view, new object[] { new System.Windows.Point(5, 5) }) == -1,
                 "Clicking a movie block title incorrectly edits its description");
             view.SetItems(Array.Empty<MovieSequenceItem>());
             Check(regions.Count == 0, "Removed movie blocks retained clickable description regions");
         }
+    }
+
+    private static void DescriptionHeaderIcons()
+    {
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+        System.Xml.Linq.XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        foreach (string editor in new[] { "ServoAnimator/ServoAnimator", "Johnny5VREditor" })
+        {
+            var source = System.Xml.Linq.XDocument.Load(Path.Combine(root, editor, "MainWindow.xaml"));
+            foreach (string prefix in new[] { "Movie", "Sequence" })
+            {
+                var fragment = new System.Xml.Linq.XElement(source.Descendants()
+                    .Single(node => (string)node.Attribute(x + "Name") == prefix + "DescriptionText"));
+                var link = fragment.Descendants().Single(node => (string)node.Attribute(x + "Name") == prefix + "DescriptionEditButton");
+                Check((string)link.Attribute("Click") == prefix + "DescriptionEdit_Click",
+                    $"{editor} {prefix} pencil is missing its edit handler");
+                link.Attribute("Click").Remove();
+                fragment.SetAttributeValue(System.Xml.Linq.XNamespace.Xmlns + "x", x.NamespaceName);
+                fragment.SetAttributeValue(System.Xml.Linq.XNamespace.Xmlns + "local", "clr-namespace:ServoAnimator;assembly=AnimationEditorPlayer");
+                var block = (System.Windows.Controls.TextBlock)System.Windows.Markup.XamlReader.Parse(fragment.ToString());
+                CheckDescriptionHeaderIcon(block, (System.Windows.Documents.Hyperlink)block.Inlines.LastInline, prefix);
+            }
+        }
+    }
+
+    private static void CheckDescriptionHeaderIcon(System.Windows.Controls.TextBlock block,
+        System.Windows.Documents.Hyperlink edit, string prefix)
+    {
+        string expectedLabel = $"Edit the {prefix.ToLowerInvariant()} description";
+        Check(block.Inlines.LastInline == edit &&
+            edit.Inlines.Single() is System.Windows.Documents.InlineUIContainer
+            {
+                Child: System.Windows.Controls.Border
+                {
+                    Child: System.Windows.Shapes.Path icon
+                }
+            } && icon.Data == TimelineIcons.Pencil,
+            $"{prefix} description does not end with the shared pencil icon");
+        Check(edit.Focusable && Equals(edit.ToolTip, expectedLabel) &&
+            System.Windows.Automation.AutomationProperties.GetName(edit) == expectedLabel,
+            $"{prefix} description edit link has no keyboard access or accessible label");
     }
 
     private static void CompactTimelineLayout()
@@ -1574,8 +1723,7 @@ internal static partial class Program
         {
             var block = Find<System.Windows.Controls.TextBlock>(prefix + "DescriptionText");
             var edit = Find<System.Windows.Documents.Hyperlink>(prefix + "DescriptionEditButton");
-            Check(block.Inlines.LastInline == edit && edit.FontWeight == System.Windows.FontWeights.Bold,
-                "Description edit link is not bold inline text following the description");
+            CheckDescriptionHeaderIcon(block, edit, prefix);
         }
         Check(Find<object>("MovieCreatedText") == null, "Movie Created Date is still in the UI");
         var spline = Find<SplineView>("Spline");

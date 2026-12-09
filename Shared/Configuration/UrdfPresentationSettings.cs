@@ -104,7 +104,7 @@ public sealed class UrdfPresentationSettings
     {
         if (BackgroundMode is not (UrdfBackgroundMode.Image or UrdfBackgroundMode.MovingImage)) return;
         string source = ImageSource(root, BackgroundImage);
-        if (ConfigurationPaths.IsWithin(Path.Combine(root, ImageFolder), source))
+        if (ConfigurationPaths.IsWithin(root, source))
         {
             string relative = Path.GetRelativePath(root, source); ConfigurationAssets.Destination(root, relative); BackgroundImage = relative;
         }

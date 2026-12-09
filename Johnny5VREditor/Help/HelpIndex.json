@@ -562,8 +562,16 @@
       ]
     },
     {
+      "id": "sequence-setup",
+      "title": "Sequence Setup and Scene Presets",
+      "file": "SequenceSetup.md",
+      "keywords": ["robot model", "starting background", "Apply Scene Preset", "Change Background", "Light Weight", "Medium Weight", "Full Detail"],
+      "related": ["urdf-framing", "urdf-backdrops", "scene-guide"],
+      "category": "Scenes and presentation"
+    },
+    {
       "id": "urdf-framing",
-      "title": "URDF Scene Setup — Robot, Background and Placement",
+      "title": "Robot, Background and Placement",
       "file": "UrdfFraming.md",
       "keywords": [
         "vertical",

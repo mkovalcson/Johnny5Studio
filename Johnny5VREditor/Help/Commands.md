@@ -1,4 +1,4 @@
-﻿# Commands and Edit Commands
+# Commands and Edit Commands
 
 ## Edit Commands
 
@@ -89,7 +89,7 @@ RGBCommand uses text rather than a numeric servo value. The RGB Builder can crea
 
 Edit Commands includes URDF Spin (degrees around the neck), URDF Rotate (degrees of front-view roll, positive clockwise), URDF Slide (horizontal viewport percentage), URDF Vertical (vertical viewport percentage, positive down), and URDF Zoom (camera zoom percentage). Spin supports cumulative whole-degree values for multiple turns; Rotate ranges from −360° to +360°; Zoom starts at 10%. These affect only the URDF view. They have no servo Speed or Disable setting and are not sent to physical hardware or included in hardware animation exports. New Rotate commands include units=degrees in their JSON; older percentage commands are converted on load.
 
-Without Spline they change immediately at the command time. Enable Spline for each desired command type to interpolate between positions using the existing timeline curves. **Config > URDF Scene Setup > Record Position** writes the current placement and camera channels at the cursor as one undoable edit. This includes the five channels above plus camera orbit yaw/pitch and applicable 3D stage channels. Saving again at that timestamp updates those channels; it does not open the duplicate-command chooser. Save the sequence to keep the commands.
+Without Spline they change immediately at the command time. Enable Spline for each desired command type to interpolate between positions using the existing timeline curves. Add the desired numeric placement and camera commands at the cursor. To move smoothly between two points, enter values at both timestamps and enable Spline for the applicable controls. Save the sequence to keep the commands.
 
 ## Create Library Pose
 
@@ -111,4 +111,4 @@ See **Command Groups and Timing** for numbered colored groups, Hide/Show Group, 
 
 ## Specialized URDF actions
 
-Use **Choose Scene…** for Load Scene to select a saved complete scene file. Use **Build…** for Disassemble, URDF TV Front, TV Show, URDF TV Return, URDF Beam, LCD Show, Hide Laser, Toolbox Swap and Fire Laser. Their dedicated help topics explain camera travel, media files and effect timing. These red-icon actions affect only the virtual scene. Body controls have green icons and native -100 to +100 values; their configured degree ranges are in URDF Configuration.
+Use **Choose Scene…** for **Apply Scene Preset** to select a saved preset and choose which staging settings to apply. Use **Change Background** for an environment-only cue. Use **Build…** for Disassemble, URDF TV Front, TV Show, URDF TV Return, URDF Beam, LCD Show, Hide Laser, Toolbox Swap and Fire Laser. Their dedicated help topics explain camera travel, media files and effect timing. These red-icon actions affect only the virtual scene. Body controls have green icons and native -100 to +100 values; their configured degree ranges are in URDF Configuration.

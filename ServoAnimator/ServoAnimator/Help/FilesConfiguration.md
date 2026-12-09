@@ -1,4 +1,4 @@
-﻿# Files, Configuration, and Open Recent
+# Files, Configuration, and Open Recent
 
 ## Configuration folder
 
@@ -34,7 +34,11 @@ File > Open Recent lists the last 10 Movie/Sequence files with the most recently
 
 ## Repairing missing files
 
-When a loaded Sequence or Movie refers to unavailable audio or sequence files, the repair window opens automatically. It is also available from **File > Repair Missing Files**. Use **Locate**, **Search Folder**, **Replace All Matching Paths**, or **Remove Reference**, then click **Apply**.
+Opening a sequence checks its referenced files and lists missing names. This includes audio, video, TV and LCD media, scenes, robot and backdrop models, props, and custom effect sounds. Use **File > Check Movie Files…** to check the assets inside every sequence in the movie. The editors also run this check when starting movie playback or exporting a Movie ZIP. Results are grouped by sequence. Select an entry and choose **Locate replacement…** to repair it from the report. Review the affected sequences, then repair just the selected sequence or all listed matches. Repairs to unopened sequences are saved immediately. Changes to the open sequence and movie are kept in the editor until you save them.
+
+Use **File > Repair Missing Files…** to locate replacements one at a time. The file browser names the missing file and shows where it is used. A file already in Config stays in place. A file selected elsewhere is copied into the appropriate Config folder and the editor updates the reference. Repeated references to the same file and asset type are updated together.
+
+Cancel the file browser at any step to stop. Completed replacements stay in the open documents. Save the sequence or movie to retain them.
 
 ## Saving
 
@@ -54,10 +58,10 @@ Microphone WAV takes are stored beside the named sequence as SequenceName_Take#.
 
 ## URDF model location
 
-**Config > URDF Scene Setup > Robot > Change Robot Model…** chooses and loads the URDF file. Robot defaults and per-model framing are stored in UrdfModelSettings.json under Config. Runtime robot models belong in `Config/Models/Robots`, and 3D backdrop models in `Config/Models/Scenery`, with a separate folder per model containing its URDF and required meshes, textures and animation data. Image backdrops belong in `Config/Backdrops`.
+Select an installed robot by name in the sequence’s **Robot Model** list. Robot defaults and framing are stored in Config/UrdfModelSettings.json. Install each robot under **Config/Models/Robots** and each 3D backdrop under **Config/Models/Scenery**, with its URDF, meshes, textures and animation data together. Image backdrops belong in **Config/Backdrops**.
 
 Relative robot and backdrop model paths are resolved from the Configuration folder. For example, `Models/Robots/Johnny5FullBody/johnny5_head.urdf` and `Models/Scenery/MatrixConstruct/MatrixConstruct_backdrop.urdf` remain usable when the complete Config folder is moved. Saving defaults, scenes and embedded timeline backgrounds retains relative references for models inside Config. Older external model paths remain supported. New URDF ZIP exports use the Robots or Scenery layout; older ZIP layouts remain readable.
 
 Keep complete authoring folders, including STEP files, drawings, documentation and source tools, as separate source archives. Runtime copies do not replace or remove those originals. Builds do not copy or migrate the active Configuration folder.
 
-Use **Save Scene** to retain robot, background, placement and camera together, or **Save Background Only…** for scenery alone. Scene files live in Config/LibraryScenes; scenery presets live in Config/LibraryBackgrounds. Record Position creates commands that still require Save Sequence. See [URDF Scene Setup](UrdfFraming.md) and [Save, export and reuse your work](Saving.md).
+Use **Save Scene** to retain background, placement, camera and props together, or **Save Background Only…** for scenery presets. The sequence stores its robot separately. Scene files live in Config/LibraryScenes; background presets live in Config/LibraryBackgrounds. Record Position creates commands that still require Save Sequence.

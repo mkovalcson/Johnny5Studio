@@ -107,12 +107,12 @@ internal static partial class Program
             var migrated = ProjectPackage.ReadObject(Path.Combine(moved, "LibraryScenes/Scene.json"));
             var embeddedStage = (JsonObject)ProjectPackage.Get((JsonObject)ProjectPackage.Get((JsonObject)ProjectPackage.Get(migrated, "Settings"), "Background"), "Stage");
             Check(UrdfScene.Load(Path.Combine(moved, ProjectPackage.Text(embeddedStage, "ModelFile"))) != null, "Moved Config renders its scenery independently");
-            string zip = Path.Combine(fixture, "model.zip"); ProjectPackage.Export(moved, scenery, zip, ProjectPackageKind.UrdfModel);
+            string zip = Path.Combine(fixture, "model.zip"); EditorPackages.Export(moved, scenery, zip, ProjectPackageKind.UrdfModel);
             string importRoot = Path.Combine(fixture, "ImportConfig"); Directory.CreateDirectory(importRoot);
-            using (var import = ProjectPackageImport.Prepare(zip, importRoot, ProjectPackageKind.UrdfModel))
+            using (var import = EditorPackages.Prepare(zip, importRoot, ProjectPackageKind.UrdfModel))
             { Check(ConfigPathService.IsWithin(ModelStorage.Folder(importRoot, true), import.EntryFile), "New scenery ZIP imports into Models/Scenery"); import.Commit(); }
-            ProjectPackage.Export(moved, robot, zip, ProjectPackageKind.UrdfModel);
-            using (var import = ProjectPackageImport.Prepare(zip, importRoot, ProjectPackageKind.UrdfModel))
+            EditorPackages.Export(moved, robot, zip, ProjectPackageKind.UrdfModel);
+            using (var import = EditorPackages.Prepare(zip, importRoot, ProjectPackageKind.UrdfModel))
                 Check(ConfigPathService.IsWithin(ModelStorage.Folder(importRoot, false), import.EntryFile), "New robot ZIP imports into Models/Robots");
             // Force a document write failure after assets are installed to exercise rollback.
             string failing = Path.Combine(fixture, "FailureConfig"); Directory.CreateDirectory(failing);

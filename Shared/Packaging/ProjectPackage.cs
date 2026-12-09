@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -88,9 +88,9 @@ internal static partial class ProjectPackage
         return Hash(Encoding.UTF8.GetBytes(Canonical(xml.Root).ToString(SaveOptions.DisableFormatting)));
     }
 
-    internal static int Export(string root, string entryFile, string zipFile, ProjectPackageKind kind)
+    internal static int Export(string root, string entryFile, string zipFile, ProjectPackageKind kind, PackageAssetRules assets)
     {
-        var builder = new Builder(root);
+        var builder = new Builder(root, assets);
         string entry = builder.Collect(entryFile, kind);
         if (builder.Sources.Values.Any(s => string.Equals(s.Source, Path.GetFullPath(zipFile), StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("The ZIP cannot replace a source file included in the package.");
@@ -138,8 +138,9 @@ internal static partial class ProjectPackage
         private readonly Dictionary<string, SourceFile> _bySource = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, SourceFile> Sources = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, ProjectPackageModel> Models = new(StringComparer.OrdinalIgnoreCase);
-        internal Builder(string root, bool allowExternalAssets = true, IEnumerable<string> knownModels = null, bool legacyModelAssets = false, string modelTarget = null)
-        { _root = Path.GetFullPath(root); _allowExternalAssets = allowExternalAssets; _knownModels = knownModels?.ToHashSet(StringComparer.OrdinalIgnoreCase); _legacyModelAssets = legacyModelAssets; _modelTarget = modelTarget; }
+        private readonly PackageAssetRules _assets;
+        internal Builder(string root, PackageAssetRules assets, bool allowExternalAssets = true, IEnumerable<string> knownModels = null, bool legacyModelAssets = false, string modelTarget = null)
+        { _assets = assets; _root = Path.GetFullPath(root); _allowExternalAssets = allowExternalAssets; _knownModels = knownModels?.ToHashSet(StringComparer.OrdinalIgnoreCase); _legacyModelAssets = legacyModelAssets; _modelTarget = modelTarget; }
         internal string Collect(string file, ProjectPackageKind kind) => kind switch
         { ProjectPackageKind.Movie => Movie(file), ProjectPackageKind.Sequence => Sequence(file), ProjectPackageKind.UrdfModel => Urdf(file), _ => throw new InvalidDataException("Unknown package type.") };
         private string Resolve(string stored, string owner, bool audio = false, bool movie = false)
@@ -151,7 +152,7 @@ internal static partial class ProjectPackage
             foreach (string candidate in paths)
             {
                 string path = Path.GetFullPath(candidate);
-                if (!_allowExternalAssets && !ConfigPathService.IsWithin(_root, path)) continue;
+                if (!_allowExternalAssets && !ConfigurationPaths.IsWithin(_root, path)) continue;
                 if (File.Exists(path)) return path;
             }
             throw new FileNotFoundException($"A file referenced by {Path.GetFileName(owner)} is missing: {stored}");
@@ -160,9 +161,9 @@ internal static partial class ProjectPackage
         {
             file = Path.GetFullPath(file);
             if (!File.Exists(file)) throw new FileNotFoundException("Package source is missing.", file);
-            if (!_allowExternalAssets && !ConfigPathService.IsWithin(_root, file)) throw new InvalidDataException("A package asset points outside Configuration.");
+            if (!_allowExternalAssets && !ConfigurationPaths.IsWithin(_root, file)) throw new InvalidDataException("A package asset points outside Configuration.");
             if (_bySource.TryGetValue(file, out var prior) && preferred == null) return prior;
-            string target = preferred ?? (ConfigPathService.IsWithin(_root, file) ? Path.GetRelativePath(_root, file)
+            string target = preferred ?? (ConfigurationPaths.IsWithin(_root, file) ? Path.GetRelativePath(_root, file)
                 : Path.Combine(folder, Hash(Encoding.UTF8.GetBytes(file.ToUpperInvariant()))[..12], Path.GetFileName(file)));
             target = SafeRelative(target);
             if (Sources.TryGetValue(target, out var same))
@@ -241,21 +242,21 @@ internal static partial class ProjectPackage
                 else if (servo.Equals("UrdfBeam", StringComparison.OrdinalIgnoreCase))
                 {
                     string sound = Text(settings, "sound");
-                    if (string.IsNullOrWhiteSpace(sound) || sound.Equals(BeamCommand.DefaultSound, StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrWhiteSpace(sound) || sound.Equals(_assets.BeamDefaultSound, StringComparison.OrdinalIgnoreCase))
                     {
                         string leaf = Text(settings, "direction").Equals("Out", StringComparison.OrdinalIgnoreCase) ? "Beam_Out.wav" : "Beam_In.wav";
                         string builtIn = Path.Combine(_root, "Library", "Audio", leaf);
                         if (File.Exists(builtIn)) Add(builtIn, "Media", "Library/Audio");
                     }
-                    else if (!sound.Equals(BeamCommand.NoSound, StringComparison.OrdinalIgnoreCase)) Set(settings, "sound", Asset(sound, owner, "Library/Audio", true));
+                    else if (!sound.Equals(_assets.BeamNoSound, StringComparison.OrdinalIgnoreCase)) Set(settings, "sound", Asset(sound, owner, "Library/Audio", true));
                 }
                 else
                 {
                     string sound = Text(settings, "sound");
-                    if (string.IsNullOrWhiteSpace(sound)) sound = FireLaserCommand.DefaultSound;
-                    if (FireLaserCommand.BuiltInSounds.TryGetValue(sound, out string leaf))
+                    if (string.IsNullOrWhiteSpace(sound)) sound = _assets.FireLaserDefaultSound;
+                    if (_assets.FireLaserBuiltInSounds.TryGetValue(sound, out string leaf))
                     { string builtIn = Path.Combine(_root, "Library", "Audio", leaf); if (File.Exists(builtIn)) Add(builtIn, "Media", "Library/Audio"); }
-                    else if (!sound.Equals(FireLaserCommand.NoSound, StringComparison.OrdinalIgnoreCase)) Set(settings, "sound", Asset(sound, owner, "Library/Audio", true));
+                    else if (!sound.Equals(_assets.FireLaserNoSound, StringComparison.OrdinalIgnoreCase)) Set(settings, "sound", Asset(sound, owner, "Library/Audio", true));
                 }
                 Set(command, "value", settings.ToJsonString(JsonOptions));
             }
@@ -310,13 +311,13 @@ internal static partial class ProjectPackage
             file = Path.GetFullPath(file);
             var xml = ReadUrdf(file);
             string sourceFolder = Path.GetDirectoryName(file);
-            string target = ConfigPathService.IsWithin(_root, file) ? Path.GetRelativePath(_root, file)
+            string target = ConfigurationPaths.IsWithin(_root, file) ? Path.GetRelativePath(_root, file)
                 : "Models/" + Path.GetFileName(sourceFolder) + "-" + Hash(Encoding.UTF8.GetBytes(sourceFolder.ToUpperInvariant()))[..12] + "/" + Path.GetFileName(file);
             var result = Add(file, "Urdf", "Models", target);
             string targetFolder = Path.GetDirectoryName(result.Target).Replace('\\', '/');
             string ModelAsset(string source)
             {
-                string desired = ConfigPathService.IsWithin(sourceFolder, source) ? targetFolder + "/" + Path.GetRelativePath(sourceFolder, source).Replace('\\', '/') : null;
+                string desired = ConfigurationPaths.IsWithin(sourceFolder, source) ? targetFolder + "/" + Path.GetRelativePath(sourceFolder, source).Replace('\\', '/') : null;
                 return Add(source, "ModelAsset", "Models/Shared", desired).Target;
             }
             foreach (string asset in FilesIn(Path.Combine(sourceFolder, "Meshes"))) ModelAsset(asset);

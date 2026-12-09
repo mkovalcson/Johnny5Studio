@@ -97,3 +97,5 @@ Insert Audio… (and File → Open Audio… and Insert audio on the timeline) ac
 Record opens Record from Controller / Webcam for movement capture, optional mono microphone WAV recording, overdubbing and take review. Meeting, immediately to its right, opens microphone-driven live URDF puppeteering without recording. See their dedicated help topics for setup and source ownership.
 
 Playback Speed ranges from 10% to 200%, default 100%. Its value is displayed as a bright percentage. Recorded audio takes temporarily use 100% until the recording window closes. Playback Volume changes listening volume, not recorded microphone gain. Status messages appear in the right half of the Movie controls area.
+
+A **speaker** marks an audio clip, a **film frame** marks a Video Clip, and a **TV** marks a TV Show cue. Filenames appear where the timeline has room. Zoom in to see more detail.

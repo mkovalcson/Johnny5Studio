@@ -38,6 +38,28 @@ Changes after the 2.24.6 release that are not yet in a package. Items already li
 
 ## Unreleased
 
+- **Timeline media lanes.** Audio filenames and handles sit below the command values and above the time markings. Combined view stacks video clips immediately below audio when both are present. Command marker stems stop at the −100 line on the command plot.
+
+- **Compact timeline icons.** Desktop and VR Editor show pencils beside the Movie and Sequence header descriptions and on selected or hovered movie blocks, keyboard icons on sequence triggers, and separate speaker, film frame, and TV icons for audio, backdrop video, and TV Show cues.
+
+- **Per-block movie hardware output.** Desktop and VR Editor default movies to URDF Only. Set Hardware + URDF on individual blocks to drive connected hardware while Drive HW is armed. Color-matched TV and Johnny 5 head icons show the output on each block without adding a row. Settings persist in movie files and editor recovery.
+
+- **Repair from the movie report.** Desktop and VR Editor can locate a replacement from the whole-movie file check and apply it to the selected sequence or all matching sequences after review. Repairs to unopened sequences save immediately. The open sequence and movie keep their normal Save workflow.
+
+- **Whole-movie file check.** Desktop and VR Editor check every referenced sequence before movie playback and Movie ZIP export. **File > Check Movie Files…** runs the same check on demand. Results group missing assets by sequence and include unsaved edits in the active sequence.
+
+- **Missing models in Movie and Sequence ZIP imports.** Install a URDF Model ZIP during the import or choose an installed replacement. The editor then continues to the regular overwrite review.
+
+- **Guided missing-file repair.** Desktop and VR Editor list missing sequence files on open. **File > Repair Missing Files…** walks through replacements one at a time, copies external selections into the appropriate Config folders, and keeps completed replacements when canceled. Save the sequence or movie to retain them.
+
+- **Missing sequence robot.** Desktop and VR Editor prompt for an installed robot when the saved model is unavailable. Choosing a replacement updates the sequence. **Choose later** preserves the original reference.
+
+- **URDF model ZIP imports.** The robot picker refreshes after an install or overwrite. The import review still shows which files will be replaced before applying the update.
+
+- **Updated Help and tutorials.** Both editors now document the current Sequence Setup, per-model configuration, backdrop browser, scene cues, and project ZIP transfer. The VR guide covers the current Player sidebar and Preview Output Settings for OBS.
+
+- **Shared editor code.** Desktop and VR Editor use common implementations for package import/export and timeline editing, including command grouping, copy and repeat, spacing, undo and redo, and Headroom retiming. Package compatibility and timeline checks passed.
+
 - Desktop and VR Editor 2.28.17 retain sequence robot/scenery selections when importing onto another computer. Whiteboard ink updates incrementally with cached writing surfaces. Includes ink-rendering checks and neck linkage handling during disassembly.
 
 - Fixed a Direct3D preview freeze during playback and restored dark pupils under the transparent eye lenses in the Desktop and VR editors.

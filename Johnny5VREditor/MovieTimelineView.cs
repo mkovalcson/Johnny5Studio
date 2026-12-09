@@ -87,6 +87,7 @@ namespace ServoAnimator
         private double _viewStart;
         private bool _autoFitOnResize = true;
         private int _tooltipIndex = -1;
+        private int _hoveredBlockIndex = -1;
         private readonly Dictionary<int, Geometry> _descriptionEditRegions = new();
         private int _descriptionEditDownIndex = -1;
         public void RefreshBlockToolTip()
@@ -104,6 +105,8 @@ namespace ServoAnimator
         public event Action<int> RemoveRequested;
         public event Action<int> LoopToggleRequested;
         public event Action<int, IdleMood> IdleRequested;
+        public event Action<int, MovieHardwareOutput> HardwareOutputRequested;
+        public MovieHardwareOutput HardwareDefault { get; set; } = MovieHardwareOutput.UrdfOnly;
         public event Action<int> AssignTriggerRequested;
         public event Action<int> DescriptionEditRequested;
         public event Action ViewChanged;
@@ -150,6 +153,7 @@ namespace ServoAnimator
             double oldPps = _pixelsPerSecond;
             double oldView = _viewStart;
             _items.Clear();
+            _hoveredBlockIndex = -1;
             if (items != null) _items.AddRange(items);
             _geometry = null;
             CursorTime = Math.Clamp(CursorTime, 0, TotalDuration);
@@ -330,24 +334,37 @@ namespace ServoAnimator
                 string trigger = _items[i].Trigger ?? "";
                 var triggerText = new FormattedText(trigger, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                     new Typeface("Segoe UI"), 10, primaryText, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-                double triggerWidth = trigger.Length == 0 ? 0 : triggerText.Width + 12;
-                double loopReserve = Math.Max(triggerWidth, (_items[i].IsLooping || _items[i].IdleMood != IdleMood.None) ? 22 : 0);
+                bool hardware = MovieHardwareRouting.Effective(_items[i].HardwareOutput, HardwareDefault) == MovieHardwareOutput.HardwareAndUrdf;
+                double iconWidth = MovieOutputIcons.Width(hardware);
+                const double compactTriggerWidth = 20;
+                double fullTriggerWidth = triggerText.Width + 27;
+                bool showShortcut = rect.Width >= iconWidth + fullTriggerWidth + 90;
+                double triggerWidth = trigger.Length == 0 ? 0 : showShortcut ? fullTriggerWidth : compactTriggerWidth;
+                double loopReserve = (_items[i].IsLooping || _items[i].IdleMood != IdleMood.None) ? 22 : 0;
                 if (triggerWidth > 0)
                 {
                     var keyRect = new Rect(rect.Right - 12 - triggerWidth, rect.Y + 3, triggerWidth, 18);
                     dc.DrawRoundedRectangle(new SolidColorBrush(ThemeManager.GetColor("MoviePanelBackground", movieBg)),
                         new Pen(secondaryText, 1), keyRect, 3, 3);
-                    dc.DrawText(triggerText, new Point(keyRect.X + 6, keyRect.Y + (18 - triggerText.Height) / 2));
+                    TimelineIcons.DrawKeyboard(dc, keyRect.X + 4, keyRect.Y + 3, secondaryText);
+                    if (showShortcut)
+                        dc.DrawText(triggerText, new Point(keyRect.X + 19, keyRect.Y + (18 - triggerText.Height) / 2));
                 }
-                double titleWidth = Math.Max(1, rect.Width - 20 - loopReserve);
+                bool light = fillColor.R * .2126 + fillColor.G * .7152 + fillColor.B * .0722 > 145;
+                var outputColor = hardware
+                    ? (light ? Color.FromRgb(115, 66, 0) : Color.FromRgb(255, 203, 130))
+                    : (light ? Color.FromRgb(18, 76, 144) : Color.FromRgb(150, 201, 255));
+                var outputBrush = new SolidColorBrush(outputColor);
+                double titleWidth = Math.Max(1, rect.Width - 20 - Math.Max(triggerWidth, loopReserve) - iconWidth);
                 var title = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                    new Typeface("Segoe UI"), 12, primaryText, VisualTreeHelper.GetDpi(this).PixelsPerDip)
+                    new Typeface("Segoe UI"), 12, outputBrush, VisualTreeHelper.GetDpi(this).PixelsPerDip)
                     { MaxTextWidth = titleWidth, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
                 int durationStart = name.Length + (_items[i].IsModified ? 1 : 0);
                 title.SetFontWeight(FontWeights.SemiBold, 0, durationStart);
                 title.SetForegroundBrush(secondaryText, durationStart, label.Length - durationStart);
                 title.SetFontSize(10, durationStart, label.Length - durationStart);
-                dc.DrawText(title, new Point(rect.X + 7, rect.Y + 5));
+                MovieOutputIcons.Draw(dc, rect.X + 7, rect.Y + 6, hardware, outputBrush);
+                dc.DrawText(title, new Point(rect.X + 7 + iconWidth, rect.Y + 5));
                 if ((_items[i].IsLooping || _items[i].IdleMood != IdleMood.None) && rect.Width > 26)
                 {
                     dc.DrawRoundedRectangle(new SolidColorBrush(ThemeManager.GetColor("MoviePanelBackground", movieBg)), null,
@@ -402,32 +419,42 @@ namespace ServoAnimator
         {
             if (maxWidth < 20 || maxHeight < size * 1.4) return;
             string description = (text ?? "").TrimEnd();
-            FormattedText Format(string value)
+            double? pencilX = null;
+            double left = Math.Max(p.X, 6);
+            double right = Math.Min(p.X + maxWidth, ActualWidth - 4);
+            if ((index == SelectedIndex || index == _hoveredBlockIndex) && right - left >= 15)
             {
-                string label = value.Length == 0 ? "edit" : value + "  edit";
-                var result = new FormattedText(label, CultureInfo.CurrentCulture,
+                pencilX = description.Length == 0 ? left : right - 15;
+                maxWidth = Math.Min(maxWidth, pencilX.Value - p.X - 4);
+            }
+
+            if (description.Length > 0 && maxWidth >= 8)
+            {
+                var label = new FormattedText(description, CultureInfo.CurrentCulture,
                     FlowDirection.LeftToRight, new Typeface("Segoe UI"), size, brush,
-                    VisualTreeHelper.GetDpi(this).PixelsPerDip) { MaxTextWidth = maxWidth };
-                result.SetFontWeight(FontWeights.Bold, label.Length - 4, 4);
-                return result;
-            }
-            var ft = Format(description);
-            if (ft.Height > maxHeight)
-            {
-                // Keep the edit link visible even when a long description is shortened.
-                int low = 0, high = description.Length;
-                ft = Format("");
-                while (low < high)
+                    VisualTreeHelper.GetDpi(this).PixelsPerDip)
                 {
-                    int length = (low + high + 1) / 2;
-                    var candidate = Format(description[..length].TrimEnd() + "…");
-                    if (candidate.Height <= maxHeight) { low = length; ft = candidate; }
-                    else high = length - 1;
-                }
+                    MaxTextWidth = maxWidth,
+                    MaxTextHeight = maxHeight,
+                    Trimming = TextTrimming.CharacterEllipsis
+                };
+                dc.DrawText(label, p);
+                if (pencilX.HasValue && label.Height <= size * 1.5)
+                    pencilX = Math.Clamp(p.X + label.Width + 4, left, pencilX.Value);
             }
-            dc.DrawText(ft, p);
-            var region = ft.BuildHighlightGeometry(p, ft.Text.Length - 4, 4);
-            if (region != null) _descriptionEditRegions[index] = region;
+            if (pencilX is double editX)
+            {
+                TimelineIcons.DrawPencil(dc, editX + 1, p.Y + 1, brush);
+                _descriptionEditRegions[index] = new RectangleGeometry(new Rect(editX, p.Y, 15, 15));
+            }
+        }
+
+        protected override void OnMouseLeave(MouseEventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoveredBlockIndex < 0) return;
+            _hoveredBlockIndex = -1;
+            InvalidateVisual();
         }
 
         private int DescriptionEditAt(Point point)
@@ -481,6 +508,12 @@ namespace ServoAnimator
             base.OnMouseMove(e);
             Point p = e.GetPosition(this);
 
+            int hover = IndexAtTime(TimeAtX(p.X));
+            if (hover != _hoveredBlockIndex)
+            {
+                _hoveredBlockIndex = hover;
+                InvalidateVisual();
+            }
             bool overEdit = DescriptionEditAt(p) >= 0;
             Cursor = overEdit ? Cursors.Hand : Cursors.Arrow;
             if (_descriptionEditDownIndex >= 0) return;
@@ -597,11 +630,25 @@ namespace ServoAnimator
             insert.Click += (_, _) => InsertRequested?.Invoke(boundary);
             menu.Items.Add(insert);
 
+            var hardwareDefault = new MenuItem { Header = "Movie Default Output" };
+            AddHardwareChoice(hardwareDefault, -1, MovieHardwareOutput.UrdfOnly, "URDF Only",
+                MovieHardwareRouting.Effective(MovieHardwareOutput.UseMovieDefault, HardwareDefault));
+            AddHardwareChoice(hardwareDefault, -1, MovieHardwareOutput.HardwareAndUrdf, "Hardware + URDF",
+                MovieHardwareRouting.Effective(MovieHardwareOutput.UseMovieDefault, HardwareDefault));
+            menu.Items.Add(hardwareDefault);
+
             if (idx >= 0 && idx < _items.Count)
             {
                 var assign = new MenuItem { Header = "Assign trigger" };
                 assign.Click += (_, _) => AssignTriggerRequested?.Invoke(idx);
                 menu.Items.Add(assign);
+
+                var output = new MenuItem { Header = "Hardware Output" };
+                var current = _items[idx].HardwareOutput;
+                AddHardwareChoice(output, idx, MovieHardwareOutput.UseMovieDefault, "Use Movie Default", current);
+                AddHardwareChoice(output, idx, MovieHardwareOutput.UrdfOnly, "URDF Only", current);
+                AddHardwareChoice(output, idx, MovieHardwareOutput.HardwareAndUrdf, "Hardware + URDF", current);
+                menu.Items.Add(output);
 
                 var loop = new MenuItem
                 {
@@ -628,6 +675,13 @@ namespace ServoAnimator
                 remove.Click += (_, _) => RemoveRequested?.Invoke(idx);
                 menu.Items.Add(new Separator());
                 menu.Items.Add(remove);
+            }
+
+            void AddHardwareChoice(MenuItem parent, int index, MovieHardwareOutput mode, string label, MovieHardwareOutput current)
+            {
+                var choice = new MenuItem { Header = label, IsCheckable = true, IsChecked = current == mode };
+                choice.Click += (_, _) => HardwareOutputRequested?.Invoke(index, mode);
+                parent.Items.Add(choice);
             }
 
             ContextMenu = menu;

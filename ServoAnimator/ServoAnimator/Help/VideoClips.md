@@ -11,7 +11,7 @@ Expected result: the robot is drawn over the video. Its own audio and mouth ligh
 
 ## How a video clip relates to backdrops
 
-- A video clip **covers whatever backdrop is in effect** while it plays. When the clip ends, the current **Load Scene** backdrop shows again; no extra Load Scene command is needed.
+- A video clip **covers whatever backdrop is in effect** while it plays. When the clip ends, the active timeline backdrop shows again.
 - A **3D stage backdrop** (for example the Matrix Construct) is hidden while a clip plays. Its position keeps updating underneath, so the room is in the right place when the clip ends.
 - **Contain** leaves bars where the video's shape differs from the view. The bars show the backdrop's colour, so a Chromakey Green backdrop stays green for keying.
 - **URDF TV** commands rest while a clip plays, because the TV belongs to the hidden stage.

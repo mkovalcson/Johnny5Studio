@@ -50,7 +50,7 @@ Collision diagnostics intentionally check only the configured flap/eye contact s
 
 ## Recent features: quick checks
 
-- **Saved vertical position changes on reopening:** check URDF Scene Setup, the selected robot file and the assigned sequence scene. Preserve Robot Framing retains the saved placement for the configured startup stage; explicit timeline or meeting presets can still replace it.
+- **Saved vertical position changes on reopening:** check the selected **Robot Model** and the starting framing in **Sequence Setup**. Preserve Robot Framing retains the saved placement for the configured startup stage; explicit timeline or meeting presets can still replace it.
 
 - **Model or backdrop disappeared after moving folders:** select the file at its new path. A backdrop can live anywhere, but its mesh paths must still resolve.
 

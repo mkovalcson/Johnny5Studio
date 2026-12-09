@@ -8,6 +8,7 @@
 **/Diagnostics/
 **/DevelopmentArtifacts/
 **/packaging/
+!/Shared/Packaging/
 **/cad-bolts-env/
 /Config/
 /TestFixtures/Work/

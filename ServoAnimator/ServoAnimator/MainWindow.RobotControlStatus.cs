@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -25,12 +25,14 @@ public partial class MainWindow
         string controller = _enabledController == ControllerKind.Xbox ? "Xbox" : _enabledController == ControllerKind.Steam ? "Steam" : "";
         bool face = FaceHasPriority;
         string source = _meetingActive ? "Meeting: " + (MeetingUsesFace ? "Webcam" + (MeetingController.HasValue ? " + " + controller : "") : controller)
-            : IsRunning ? "Timeline" : _controllerLibraryRun != null ? "Library playback"
+            : _moviePlaybackActive ? "Movie" : IsRunning ? "Timeline" : _controllerLibraryRun != null ? "Library playback"
             : face ? "Webcam" + (controller.Length > 0 ? " + " + controller : "")
             : controller.Length > 0 ? controller : "Manual";
         bool urdf = view?.UrdfDriveEnabled == true && (IsRunning ? PlaybackOutputAllowed(false) : ControllerOutputAllowed(false));
-        bool hardware = LiveDrive && _hw.Connected && (IsRunning ? PlaybackOutputAllowed(true) : ControllerOutputAllowed(true));
-        string reason = _safeguardHolding ? "Collision safeguard is preventing movement."
+        bool hardware = DriveHardwareAllowed && _hw.Connected && (IsRunning ? PlaybackOutputAllowed(true) : ControllerOutputAllowed(true));
+        string reason = _movieHardwareSuppressed ? "This movie cue uses URDF Only."
+            : _moviePlaybackActive && !LiveDrive ? "Drive HW is off."
+            : _safeguardHolding ? "Collision safeguard is preventing movement."
             : _speedCalibrationBusy ? "Speed calibration owns robot output."
             : view?.UrdfDriveEnabled != true ? "URDF preview is off."
             : !urdf ? "URDF output is blocked by focus or session settings."

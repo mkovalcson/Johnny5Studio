@@ -1,4 +1,4 @@
-﻿# URDF 3D Viewer
+# URDF 3D Viewer
 
 The URDF viewer renders the selected robot model, including supported full-body joints, and follows command editing, timeline playback and live input.
 
@@ -29,9 +29,9 @@ A small handle centered at the bottom of the docked URDF view can be dragged ver
 
 ## Camera
 
-Use normal mouse controls to orbit and zoom. **Recenter** returns yaw and pitch to straight-on while preserving zoom. The **←** and **→** buttons immediately to either side rotate camera yaw by exactly 90 degrees. Framing and floor placement depend on the selected model and scene; adjust them in URDF Scene Setup. When the model is undocked, the current docked camera view is carried into the URDF Model window; docking carries the current view back. Camera orientation and zoom are saved in `EditorLayout.json` and restored at the next launch.
+Use normal mouse controls to orbit and zoom. **Recenter** returns yaw and pitch to straight-on while preserving zoom. The **←** and **→** buttons immediately to either side rotate camera yaw by exactly 90 degrees. Framing and floor placement depend on the selected model and scene; adjust them in **Sequence Setup**. When the model is undocked, the current docked camera view is carried into the URDF Model window; docking carries the current view back. Camera orientation and zoom are saved in `EditorLayout.json` and restored at the next launch.
 
-Mouse-wheel zoom is centered on the surface under the pointer. Horizontal and vertical framing adjust automatically to keep that spot in place. Over empty space, the camera's focus plane supplies the anchor. This works in WPF and Direct3D 11, including fitted static-image backgrounds and 3D scenery, within the existing zoom and placement limits. The compensated placement appears in URDF Scene Setup and is retained with saved framing. Wheel input over the viewport controls does not zoom the model.
+Mouse-wheel zoom is centered on the surface under the pointer. Horizontal and vertical framing adjust automatically to keep that spot in place. Over empty space, the camera's focus plane supplies the anchor. This works in WPF and Direct3D 11, including fitted static-image backgrounds and 3D scenery, within the existing zoom and placement limits. The compensated placement is reflected in the viewport framing. Wheel input over the viewport controls does not zoom the model.
 
 The URDF camera and its on-screen controls remain operational while the modeless **Edit Commands** window is open.
 
@@ -132,6 +132,6 @@ Meeting mode undocks the head and hides pose controls, the control stack, status
 
 ## Model placement and backgrounds
 
-For model files, backgrounds, placement, continuous Spin, zoom and Record Position, see [URDF Scene Setup](UrdfFraming.md). For scenery, travel, treads and casters, see **3D URDF Backdrops and Stage Movement**. TV media and Disassemble each have a dedicated help topic.
+For model files, backgrounds, placement, continuous Spin, zoom and Record Position, see [Robot, background and placement](UrdfFraming.md). For scenery, travel, treads and casters, see **3D URDF Backdrops and Stage Movement**. TV media and Disassemble each have a dedicated help topic.
 
 Clean Undocked URDF View hides buttons, FPS and the legend and temporarily turns Collision Warning off. It does not automatically lock the camera. Saved scene settings determine the retained framing; docking restores the hidden overlays.

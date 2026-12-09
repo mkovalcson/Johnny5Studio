@@ -31,7 +31,7 @@ public partial class MainWindow
         methods = new[] { "get_status", "list_library", "get_library_thumbnail", "apply_library_pose", "play_library_sequence", "stop_library", "get_request", "stop" }
     };
 
-    private bool ApiLibraryOutputAllowed(bool physical) => (physical ? _apiLibraryPhysical && LiveDrive && _hw.Connected : _apiLibraryUrdf)
+    private bool ApiLibraryOutputAllowed(bool physical) => (physical ? _apiLibraryPhysical && DriveHardwareAllowed && _hw.Connected : _apiLibraryUrdf)
         && FocusControlPolicy.Controller(IsActive || _head?.IsActive == true,
             _focusControl.StreamDeck && (physical ? _focusControl.StreamDeckPhysical : _focusControl.StreamDeckUrdf),
             !IsEnabled || OwnedWindows.Cast<Window>().Any(w => w.IsVisible && w != _head));

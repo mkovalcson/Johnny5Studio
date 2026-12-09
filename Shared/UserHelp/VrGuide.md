@@ -12,8 +12,15 @@ These guides are also available in the Desktop Editor for reference. The headset
 - [Rehearsal and recording](VR-Rehearsal-Panel.md): record or overdub, replay a draft, keep or discard.
 - [TipToe](UrdfTipToe.md): pose or animate both tracks and the caster linkage.
 - [Prop library](URDF-Prop-Library.md): add URDF objects to a saved 3D backdrop.
-- [Clean Output](VR-Clean-Output.md) and [overlay capture](VR-Clean-Output-Overlays.md): route the preview to another display for OBS.
+- [Preview Output Settings](VR-Clean-Output.md) and [overlay capture](VR-Clean-Output-Overlays.md): route the preview to another display for OBS.
 - [Tracking and timing diagnostics](VrDiagnostics.md): what to collect when movement stutters or calibration stalls.
+
+## Start playback from the desktop window
+
+1. To switch projects, open **Tools > Choose Config folder…**. The Player scans the selected folder for models, scenery, movies and sequences.
+2. In **Scene**, choose the robot by name. New Player settings prefer **Light Weight** when available. Use **Use the sequence’s saved scene** to apply the sequence’s saved setup during playback.
+3. Choose **Movies** or **Sequences** in the library, then select the item to play. To use a headset, choose **Start SteamVR** in the lower left. The connection status appears above **Start SteamVR** and **Stop VR**.
+4. For OBS, open **Tools > Preview Output Settings…**. Enable **Preview Output**, choose the physical or virtual display, then apply the output. Capture that display in OBS.
 
 ## Expressive movie idle
 

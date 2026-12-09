@@ -1,4 +1,4 @@
-﻿# URDF Configuration and Calibration
+# URDF Configuration and Calibration
 
 URDF Configuration controls the visual/model-space calibration. It does not change physical Maestro PWM calibration and does not drive physical hardware by itself.
 
@@ -168,7 +168,7 @@ During one application session, URDF Configuration remembers its vertical scroll
 
 ## Background and framing
 
-Background controls have moved to **Config > URDF Scene Setup**, on the **Background** tab. That window also offers named background/framing presets. Calibration stays in this window.
+Use **Sequence Setup** for sequence starting scenery, or **Change Background** for a timeline cue. This window controls model-specific calibration and the default accessory.
 
 ## Head and Body sections
 
@@ -178,4 +178,4 @@ B_NeckLiftLevel and B_NeckLiftFrontRod are automatic followers of B_NeckLift usi
 
 ## 3D URDF stage
 
-In **URDF Scene Setup > Background**, choose **3D URDF** as the background type to place the robot in a room, with Robot Centric or Room Centric movement. **Robot Position and Camera** sets robot position, heading, floor, pan, zoom and view. Use a **Load Scene** timeline command and **Choose Scene…** to load a saved complete scene during a sequence. Older embedded Load Backdrop commands remain readable. See [3D URDF Backdrops and Stage Movement](UrdfBackdrops.md).
+For a room scene, choose **3D URDF** in the sequence’s starting settings. Use **Robot Position** and **Camera** for floor alignment, placement and view. **Apply Scene Preset** applies selected staging settings at a timeline time. See [3D URDF Backdrops and Stage Movement](UrdfBackdrops.md).

@@ -15,7 +15,7 @@ internal static partial class ProjectPackage
             file = Path.GetFullPath(file);
             var xml = ReadUrdf(file);
             string sourceFolder = Path.GetDirectoryName(file);
-            string target = _modelTarget ?? (_allowExternalAssets ? ModelStorage.PackageTarget(_root, file, xml) : Path.GetRelativePath(_root, file));
+            string target = _modelTarget ?? (_allowExternalAssets ? _assets.PackageTarget(_root, file, xml) : Path.GetRelativePath(_root, file));
             var result = Add(file, "Urdf", "Models", target);
             string targetFolder = Path.GetDirectoryName(result.Target)?.Replace('\\', '/') ?? "";
             string ResolveAsset(string stored) => stored.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
@@ -23,7 +23,7 @@ internal static partial class ProjectPackage
             SourceFile ModelAsset(string source)
             {
                 source = Path.GetFullPath(source);
-                string desired = ConfigPathService.IsWithin(sourceFolder, source)
+                string desired = ConfigurationPaths.IsWithin(sourceFolder, source)
                     ? Path.Combine(targetFolder, Path.GetRelativePath(sourceFolder, source)) : null;
                 return Add(source, "ModelAsset", "Models/Shared", desired);
             }
@@ -31,7 +31,7 @@ internal static partial class ProjectPackage
             string LocalAsset(string stored)
             {
                 string source = ResolveAsset(stored);
-                if (!ConfigPathService.IsWithin(sourceFolder, source)) throw new InvalidDataException("Model animation/optimization data must stay inside its model folder: " + stored);
+                if (!ConfigurationPaths.IsWithin(sourceFolder, source)) throw new InvalidDataException("Model animation/optimization data must stay inside its model folder: " + stored);
                 return source;
             }
             // Keep every authored visual, including currently hidden laser/toolbox parts, and collision geometry.
@@ -55,8 +55,8 @@ internal static partial class ProjectPackage
                 using var output = new MemoryStream(); xml.Save(output, SaveOptions.DisableFormatting); result.Content = output.ToArray();
             }
 
-            string fallApart = Path.Combine(sourceFolder, FallApartClip.RelativePath);
-            if (File.Exists(fallApart) && FallApartClip.Parse(File.ReadAllText(fallApart)).Links.Any(movingLinks.Contains)) ModelAsset(fallApart);
+            string fallApart = Path.Combine(sourceFolder, _assets.FallApartPath);
+            if (File.Exists(fallApart) && _assets.FallApartLinks(fallApart).Any(movingLinks.Contains)) ModelAsset(fallApart);
 
             string treads = Path.Combine(sourceFolder, "Meshes", "Body", "Treads", "tread_animation.json");
             if (File.Exists(treads))
@@ -95,7 +95,7 @@ internal static partial class ProjectPackage
 
             // These masks are optional, but preserve an installed, validated optimization bundle.
             // Its source hashes are runtime dependencies too: the renderer checks the full snapshot.
-            if (UrdfExteriorMeshes.Load(file).Count > 0)
+            if (_assets.HasExteriorMeshes(file))
             {
                 string manifest = Path.Combine(sourceFolder, "Meshes", "ExteriorOptimized", "manifest.json");
                 var json = ReadObject(manifest); var usedVisuals = new JsonObject();

@@ -49,7 +49,7 @@ internal static partial class Program
             string legacy = Path.Combine(root, "UrdfBackgrounds", "legacy.png"); Image(legacy, 4);
             var active = new UrdfPresentationSettings { BackgroundMode = UrdfBackgroundMode.MovingImage, BackgroundImage = "UrdfBackgrounds/legacy.png", BackgroundSeed = 9 };
             active.EnsureLocalImage(root);
-            Check(active.BackgroundImage.StartsWith("Backdrops") && active.BackgroundSeed == 9 && File.Exists(legacy), "Using an older backdrop copies it to Backdrops without deleting its original or changing motion settings");
+            Check(ConfigurationPaths.Resolve(root, active.BackgroundImage) == legacy && active.BackgroundSeed == 9 && File.Exists(legacy), "Using a backdrop already in Config keeps its path and motion settings");
             var unused = new UrdfPresentationSettings { BackgroundMode = UrdfBackgroundMode.Color, BackgroundImage = "missing-unused.png" }; unused.EnsureLocalImage(root);
             Check(unused.BackgroundImage == "missing-unused.png", "Inactive image fields do not import unused or missing files");
             var config = UrdfConfiguration.CreateDefault(); config.Presentation = new() { BackgroundMode = UrdfBackgroundMode.Image, BackgroundImage = photo };
@@ -61,7 +61,7 @@ internal static partial class Program
             Check(SavedSceneCommand.Read(root, scene.FileName).Settings.Background.BackgroundImage == otherImport, "Saved scenes store and reuse the canonical backdrop reference");
             var oldScene = new BackgroundLibraryItem { Name = "Legacy scene", RobotModelFile = model, Settings = new() { Framing = new(), Background = new() { BackgroundMode = UrdfBackgroundMode.Image, BackgroundImage = "UrdfBackgrounds/legacy.png" } } };
             string oldSceneFile = Path.Combine(BackgroundLibrary.Folder(root, true), "Legacy.json"); File.WriteAllText(oldSceneFile, JsonSerializer.Serialize(oldScene)); string oldSceneBytes = File.ReadAllText(oldSceneFile);
-            Check(SavedSceneCommand.Read(root, oldSceneFile).Settings.Background.BackgroundImage.StartsWith("Backdrops") && File.ReadAllText(oldSceneFile) == oldSceneBytes, "Opening a legacy scene uses the Config copy without rewriting its saved scene file");
+            Check(ConfigurationPaths.Resolve(root, SavedSceneCommand.Read(root, oldSceneFile).Settings.Background.BackgroundImage) == legacy && File.ReadAllText(oldSceneFile) == oldSceneBytes, "Opening a legacy scene reuses its existing Config image without rewriting the saved scene");
             var doc = new AnimationDocument { Commands = new()
             {
                 new() { Servo = ServoNames.LoadBackdrop, TextValue = new BackdropCommand { Background = new() { BackgroundMode = UrdfBackgroundMode.Image, BackgroundImage = photo } }.ToJson() },
@@ -78,9 +78,9 @@ internal static partial class Program
             string exportSequence = Path.Combine(root, "Projects", "Backdrop.json"); Directory.CreateDirectory(Path.GetDirectoryName(exportSequence));
             new AnimationDocument { Commands = new() { new() { Servo = ServoNames.LoadBackdrop, TextValue = new BackdropCommand { Background = new() { BackgroundMode = UrdfBackgroundMode.Image, BackgroundImage = "OldMedia/export-only.png" } }.ToJson() } } }.Save(exportSequence);
             var beforeExport = Snapshot(root); string zipFile = Path.Combine(fixture, "new.zip");
-            ProjectPackage.Export(root, exportSequence, zipFile, ProjectPackageKind.Sequence);
+            EditorPackages.Export(root, exportSequence, zipFile, ProjectPackageKind.Sequence);
             Check(Same(beforeExport, root), "ZIP export localizes backdrop references inside the package without changing source Config files");
-            using (var plan = ProjectPackageImport.Prepare(zipFile, moved, ProjectPackageKind.Sequence))
+            using (var plan = EditorPackages.Prepare(zipFile, moved, ProjectPackageKind.Sequence))
             {
                 Check(plan.Files.Any(f => f.FileName.StartsWith("Backdrops/")) && plan.Files.All(f => !f.FileName.StartsWith("OldMedia/")), "New packages review and install backdrop images under Config/Backdrops");
                 plan.Commit(); var importedDoc = AnimationDocument.Load(plan.EntryFile);
@@ -99,7 +99,7 @@ internal static partial class Program
                 using var index = zip.CreateEntry(ProjectPackage.ManifestName).Open(); JsonSerializer.Serialize(index, manifest, ProjectPackage.JsonOptions);
             }
             var beforePrepare = Snapshot(moved);
-            using (var legacyPlan = ProjectPackageImport.Prepare(legacyZip, moved, ProjectPackageKind.Sequence))
+            using (var legacyPlan = EditorPackages.Prepare(legacyZip, moved, ProjectPackageKind.Sequence))
                 Check(legacyPlan.Files.Any(f => f.FileName.StartsWith("OldMedia/")) && Same(beforePrepare, moved), "Older ZIP backdrop paths remain importable and preparation does not write to destination Config");
             var app = new App(); app.InitializeComponent(); DisableTestStartup(app);
             var editor = new BackdropEditorWindow(new BackdropCommand { Background = new() { BackgroundMode = UrdfBackgroundMode.Image, BackgroundImage = photo } }, root);

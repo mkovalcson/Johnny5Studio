@@ -1,4 +1,4 @@
-# Clean Output — 2026-11-09
+# Preview Output Settings
 
 In the VR Player, open **Tools → Preview Output Settings…**. Leave Enable Preview Output unchecked for the existing desktop-preview behavior. To output elsewhere, enable it, select an active monitor, choose Windowed or Borderless fullscreen, set the render resolution (1920 × 1080 by default), and click Apply output. These options are saved separately from pending scene edits. The display list shows Windows monitor name, display device, current resolution, refresh rate and Primary status. Physical and virtual monitors use the same path. Refresh displays reloads the list.
 
@@ -11,9 +11,5 @@ The output is an independent, nonactivating window rather than an owned child wi
 OBS: select the virtual monitor with Display Capture, or capture the separate J5 Studio VR · Clean Output window with Window Capture. Keep the main Viewer controls and OBS on the primary display. OBS frame rate and audio capture remain separate settings. This change does not install or configure Virtual Display Driver. For your headset setup, configure that virtual monitor to 1920 × 1080 at 75 Hz before selecting it. Clean Output remains a usable independent window on a physical monitor too.
 
 Settings are stored in the Player's Settings/viewer.json: CleanOutputEnabled, CleanOutputDisplay, CleanOutputFullscreen, CleanOutputWidth and CleanOutputHeight. Defaults leave Clean Output off; render resolution defaults to 1920 × 1080 and the output mode defaults to borderless fullscreen. Applying output remembers the choice across launches. Saved movie-scene changes preserve the active output settings.
-
-Validation: Release publish succeeded and 16 focused checks passed. They cover defaults and serialization, display enumeration, aspect fit/letterboxing, independent window bounds, the actual D3D11 output texture/blit pixels, output resizing, disabling output and resuming the desktop presentation path, plus settings-window layout. The settings preview was visually inspected. No full suite or headset integration test was run. Physical virtual-monitor unplug/replug, OBS capture and headset pacing at 75 Hz still need testing on the gaming PC.
-
-Install: close both VR applications, then extract J5Studio-VR-Clean-Output-update.zip over the existing portable VR folder, retaining subfolders. This is cumulative since Johnny5VR-0.9.0-cumulative-update-2026-11-08.zip and includes previous menu/Follow/laser corrections. Config, models, existing Settings and saved calibration are not shipped or overwritten. The regular Desktop Editor is not deployed.
 
 See VR-Clean-Output-Overlays.md for the optional VR interface capture added after the aspect correction.

@@ -2,7 +2,7 @@
 
 # 3D URDF backdrops and stage movement
 
-In **Config → URDF Scene Setup > Background**, choose **3D URDF** from Background, then use **Choose background URDF…** to select the actual scenery file. It may be anywhere; there is no required backdrop folder. If a saved/default path points to a folder that was moved, browse to its new location. Mesh paths resolve relative to that URDF. Save Scene persists the complete configuration.
+In **Sequence Setup > Edit starting background, camera and placement…**, select **3D URDF** in **Background**, then open **3D URDF stage** and choose **Choose backdrop URDF…**. The browser opens in **Config/Models/Scenery** when it exists. Keep the scenery URDF and its meshes together. Apply the setup and save the sequence.
 
 The backdrop and robot share the same 3D viewport. Backdrop geometry is visual scenery, excluded from the robot collision model. It does not add room/wall collision avoidance or physical driving commands.
 
@@ -15,23 +15,23 @@ The backdrop and robot share the same 3D viewport. Backdrop geometry is visual s
 - **View Zoom Percent**: 10–1000%, with 100% initially.
 - **View Yaw Degrees**: view orientation around the stage.
 - **Preserve Robot Framing**: defaults on. Entering the stage retains the robot’s current horizontal position, vertical position and camera zoom, and clears initial Spin/Rotate so stage heading can turn the robot independently.
-- **Robot Position and Camera** tab: adjust robot framing and camera orbit. Its yaw/pitch entries are degrees; API framing objects store yaw/pitch in radians. Camera zoom is a percentage and Spin/Rotate use degrees.
+- **Robot framing** tab: adjust robot framing and camera orbit. Its yaw/pitch entries are degrees; API framing objects store yaw/pitch in radians. Camera zoom is a percentage and Spin/Rotate use degrees.
 
 **Robot Centric**, the default, keeps the robot at its screen position. Movement translates the backdrop around it. Stage zoom scales only the backdrop; the robot’s on-screen size stays unchanged. Heading still turns the robot relative to the room.
 
 **Room Centric** moves the robot through the room with perspective, so it becomes larger approaching the camera and smaller moving away. The view follows laterally once it reaches the edge margin. **Edge Margin Percent** controls that follow threshold (5–45%). Near-camera following prevents crossing the camera plane. Stage zoom affects the complete perspective view in this mode.
 
-## Load Scene timeline command
+## Background and scene cues
 
-First save a complete scene in **Config > URDF Scene Setup** using **Save Scene** or **Save Scene As…**.
+Save a reusable scene preset if you want to apply camera, placement or prop settings together with a background.
 
-Add a timeline command, select **Load Scene**, and press **Choose Scene…**. Select a saved scene JSON file; the picker starts in **Config/LibraryScenes**. The command references that file and loads its robot URDF model, background, placement and camera together at the command's time. Edit these settings in Scene Setup rather than in the timeline command.
+Add **Change Background** to switch the environment. To apply a saved scene, add **Apply Scene Preset**, choose **Choose Scene…**, and select the components to apply. Background is selected by default. Both commands keep the sequence’s robot model.
 
 Seeking backward restores the preceding scene, or the sequence's assigned/default scene before the first command. Keep the scene file and its referenced assets available. Re-entering a command loads the saved file again, so later edits to that scene are used. Missing or invalid scene files produce a status message. Timeline loading does not overwrite the application's saved default scene.
 
-Older Load Backdrop commands with embedded settings still play. They now display as Load Scene; choosing a scene replaces those embedded settings with a scene-file reference. The internal `LoadBackdrop` command identifier remains unchanged for existing files and API clients.
+Existing Load Backdrop and Load Scene commands remain readable. The internal identifier for Apply Scene Preset is still LoadBackdrop.
 
-For smooth robot movement, add **URDF StageX**, **URDF StageY**, and **URDF StageHeading** numeric commands. X/Y use whole centimetres (100 = 1 metre); heading uses degrees. Enable Spline and provide start and destination commands. Without Spline the value changes immediately. Existing URDF Slide/Vertical/Zoom/Spin/Rotate commands still control robot framing. A Load Scene starts a new framing baseline; earlier framing commands do not override it. Numeric stage controls also appear in controller mapping targets.
+For smooth robot movement, add **URDF StageX**, **URDF StageY**, and **URDF StageHeading** numeric commands. X/Y use whole centimetres (100 = 1 metre); heading uses degrees. Enable Spline and provide start and destination commands. Without Spline the value changes immediately. Existing URDF Slide/Vertical/Zoom/Spin/Rotate commands still control robot framing. A Apply Scene Preset starts a new framing baseline; earlier framing commands do not override it. Numeric stage controls also appear in controller mapping targets.
 
 All backdrop/stage commands are URDF-only and are omitted from physical-model exports. Scenery is loaded when its file changes, rather than once per rendered frame.
 
@@ -43,7 +43,7 @@ All backdrop/stage commands are URDF-only and are omitted from physical-model ex
 
 Add **Track Forward** in Edit Commands to drive through the 3D URDF space relative to the robot's front (stage heading plus the model's Spin/Rotate orientation projected onto the floor). The **Speed (cm/s)** value ranges from −500 to +500: positive moves forward, negative reverses, and 0 stops. For example, 100 means 1 metre per second. This is the numeric command value, not the hardware Default/Slow/Fast speed profile. It requires a 3D URDF backdrop and never drives physical tracks.
 
-Speed holds until another Track Forward command. Add a zero-speed command at the desired stopping time. Spline interpolates speed for acceleration/deceleration, and URDF StageHeading or Spin changes steer the path while moving. Camera orbit and backdrop-view rotation do not redefine forward. Reverse travels directly opposite the robot’s front. Translation is added to the StageX/Y position; a new Load Scene resets accumulated travel and starts with speed zero unless there is a Track Forward command at that time. Hidden groups continue contributing to movement; Hide Group only changes their display. Movement uses sequence time, so playback speed changes affect it with the rest of the animation, and backward seeking reconstructs the same path without accumulating drift. Pausing playback stops movement.
+Speed holds until another Track Forward command. Add a zero-speed command at the desired stopping time. Spline interpolates speed for acceleration/deceleration, and URDF StageHeading or Spin changes steer the path while moving. Camera orbit and backdrop-view rotation do not redefine forward. Reverse travels directly opposite the robot’s front. Translation is added to the StageX/Y position; a new Apply Scene Preset resets accumulated travel and starts with speed zero unless there is a Track Forward command at that time. Hidden groups continue contributing to movement; Hide Group only changes their display. Movement uses sequence time, so playback speed changes affect it with the rest of the animation, and backward seeking reconstructs the same path without accumulating drift. Pausing playback stops movement.
 
 For Xbox or Steam, select **Track Forward** as a joystick target. Low/High specify reverse/forward speed limits in cm/s; Invert reverses the stick direction. Stick deflection controls velocity directly, regardless of a previously saved Relative/Set response. Centre is always zero. A button can also hold forward speed while pressed. Releasing input, changing MUX, losing the device, disabling control or stopping output stops controller movement. Config-window testing uses the same behavior. Robot Centric moves the backdrop around the robot; Room Centric moves the robot in the room.
 
@@ -81,4 +81,4 @@ Spin retains cumulative degrees: 0 → 720 makes two positive turns; 0 → -720 
 
 Change Background edits only the environment: Studio, Solid color, 2D image, Moving 2D image, or 3D URDF backdrop. The editor shows controls for the selected type, an independent preview, and sliders with exact numeric fields for image motion and floor height. Detect floor locks manual floor height. Orbiting or zooming this preview does not write camera commands. Apply to timeline changes the background; Cancel leaves the command unchanged.
 
-Sequence Setup owns the robot model and starting environment, camera and placement. During the sequence, use URDF camera controls for the view, URDF movement controls for robot position/heading, and URDF Prop for prop placement and attachment. Load Scene remains an explicit preset operation with choices for which parts to apply. Saving a Change Background edit marks it as background-only, preserving the active camera, robot placement and props.
+Sequence Setup owns the robot model and starting environment, camera and placement. During the sequence, use URDF camera controls for the view, URDF movement controls for robot position/heading, and URDF Prop for prop placement and attachment. Apply Scene Preset remains an explicit preset operation with choices for which parts to apply. Saving a Change Background edit marks it as background-only, preserving the active camera, robot placement and props.

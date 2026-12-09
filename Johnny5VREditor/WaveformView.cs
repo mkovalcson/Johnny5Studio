@@ -1,4 +1,4 @@
-﻿// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
 // WaveformView.cs
 //
 // A SkiaSharp-based control that renders:
@@ -29,7 +29,7 @@ using SkiaSharp.Views.WPF;
 
 namespace ServoAnimator
 {
-    public class WaveformView : SKElement
+    public partial class WaveformView : SKElement
     {
         private static SKColor ThemeSk(string key, SKColor fallback)
         {
@@ -85,7 +85,7 @@ namespace ServoAnimator
         // ---------------- audio start offset ----------------
         // The audio can be shifted right on the timeline so that commands can
         // be placed BEFORE the audio starts. A small drag handle is drawn at
-        // the audio's start position (top-left of the waveform); dragging it
+        // the audio's start position in the audio lane; dragging it
         // moves the whole waveform. Timeline time = AudioOffset + audio time.
         private double _audioOffset;
         private double _audioLength;                       // decoded audio length (s)
@@ -204,6 +204,7 @@ namespace ServoAnimator
 
         /// <summary>Optional formatter supplied by MainWindow for rich marker hover text.</summary>
         public Func<double, string> MarkerToolTipProvider { get; set; }
+        internal Dictionary<double, string> TvCueLabels { get; set; } = new();
         internal Func<double, int, string> SelectedGroupNameAtMarker { get; set; }
         private readonly ToolTip _markerToolTip = new()
         {
@@ -253,11 +254,9 @@ namespace ServoAnimator
         // command in the document; these visuals (peaks + name + a drag
         // handle at the lower-left of the clip's start) are DERIVED from
         // those commands, so Start always reads the command's offset.
-        public List<AudioClipVisual> AudioClips { get; set; } = new();
 
         /// <summary>The primary audio's filename, drawn at the lower-left
         /// of where it starts (replaces the old top-bar label).</summary>
-        public string PrimaryAudioName { get; set; } = "";
 
         /// <summary>A clip handle is being dragged / had its offset set:
         /// (clip, requested new start). MainWindow moves the clip's Play
@@ -278,18 +277,12 @@ namespace ServoAnimator
         // Each Video Clip command is a bar in a strip just above the time axis (the Scene section in the
         // three-lane layout): its file name and a small envelope of its sound. Dragging a bar moves only that
         // clip and stops at its neighbours; right-click opens its menu, double-click its settings.
-        public List<VideoClipVisual> VideoClips { get; set; } = new();
         /// <summary>A bar drag was released at a new start (seconds).</summary>
         public event Action<VideoClipVisual, double> VideoClipMoved;
         public event Action<VideoClipVisual> VideoClipMenuRequested;
         public event Action<VideoClipVisual> VideoClipSettingsRequested;
-        private const float VideoLaneHeight = 24f;
         private VideoClipVisual _videoPressClip, _draggingVideo;
         private double _videoPressX, _videoGrabOffset, _videoDragStart;
-        private float VideoLaneTop => (float)ActualHeight - AxisHeight - VideoLaneHeight;
-        /// <summary>Bottom of the primary waveform area, leaving room for the video strip when there are clips.</summary>
-        private float WaveBottom => (ThreeLanes ? (float)ActualHeight / 3 : (float)ActualHeight) - AxisHeight -
-                                    (!ThreeLanes && ShowsVideo && VideoClips.Count > 0 ? VideoLaneHeight : 0);
 
         // ---------------- events ----------------
         /// <summary>Left click: time in seconds (already snapped to a marker if close).</summary>
@@ -403,7 +396,7 @@ namespace ServoAnimator
         public event Action ViewChanged;
 
         // layout constants (device-independent pixels)
-        private const float AxisHeight = 26f;   // time axis strip at the bottom
+        internal const float AxisHeight = 26f;   // time axis strip at the bottom
         private const float MarkerLane = 38f;   // staggered triangle-marker strip at the top
 
         private sealed class MarkerVisual
@@ -628,7 +621,7 @@ namespace ServoAnimator
             float waveTop = MarkerLane;
             float waveBottom = WaveBottom;
             float waveMidY = (waveTop + waveBottom) / 2f;
-            float waveHalf = (waveBottom - waveTop) / 2f * 0.95f;
+            float waveHalf = Math.Max(0, waveBottom - waveTop) / 2f * 0.95f;
 
             _drawingCache.Draw(canvas, e.Info,
                 (e.Info.Width, e.Info.Height, w, h, ViewStart, PixelsPerSecond, ThemeManager.CurrentTheme),
@@ -638,9 +631,12 @@ namespace ServoAnimator
                     background.Scale(scale);
                     if (ShowsAudio)
                     {
-                        DrawPreRollShade(background, waveTop, waveBottom);
-                        DrawWaveform(background, w, waveMidY, waveHalf);
-                        DrawAudioClips(background, w, waveMidY, waveHalf, waveBottom);
+                        if (waveHalf > 0)
+                        {
+                            DrawPreRollShade(background, waveTop, waveBottom);
+                            DrawWaveform(background, w, waveMidY, waveHalf);
+                        }
+                        DrawAudioClips(background, w, waveMidY, waveHalf);
                     }
                     if (ShowsVideo) DrawVideoClips(background, w);
                     if (ThreeLanes)
@@ -656,7 +652,7 @@ namespace ServoAnimator
                     }
                     else DrawTimeAxis(background, w, h);
                     DrawMarkers(background, w);
-                    if (ShowsAudio) DrawOffsetHandle(background);
+                    if (ShowsAudio && HasPrimaryAudio) DrawOffsetHandle(background);
                 });
             canvas.Scale(scale);
             DrawSelectionArrows(canvas, h);
@@ -704,15 +700,11 @@ namespace ServoAnimator
         }
 
         /// <summary>
-        /// Additional audio clips: an amber envelope over the clip's span,
-        /// the filename at the LOWER-LEFT of where the clip starts, and a
-        /// small drag handle just left of the name. The primary audio's
-        /// name is drawn the same way (green, no extra handle - the green
-        /// offset handle already moves it).
+        /// Draw clip envelopes in the plot and their names and handles in the audio lane.
         /// </summary>
-        private void DrawAudioClips(SKCanvas canvas, float width, float midY,
-                                    float half, float waveBottom)
+        private void DrawAudioClips(SKCanvas canvas, float width, float midY, float half)
         {
+            float labelBottom = AudioLaneBottom;
             using var clipPaint = new SKPaint
             {
                 Color = new SKColor(235, 170, 70, CombinedPresentation ? (byte)75 : (byte)150), StrokeWidth = 1,
@@ -734,7 +726,7 @@ namespace ServoAnimator
             foreach (var clip in AudioClips)
             {
                 // Envelope (only when the file was found and scanned).
-                if (clip.PeakMin != null && clip.Duration > 0)
+                if (half > 0 && clip.PeakMin != null && clip.Duration > 0)
                 {
                     float sx = Math.Max(TimelineLeftInset, XAtTime(clip.Start));
                     float ex = Math.Min(width, XAtTime(clip.Start + clip.Duration));
@@ -755,15 +747,16 @@ namespace ServoAnimator
                     }
                 }
 
-                // Handle + name at the lower-left of the clip start.
+                // Handle and filename aligned to the clip start.
                 float hx = XAtTime(clip.Start);
                 if (hx > -60 && hx < width + 12)
                 {
-                    var rect = new SKRect(hx, waveBottom - ClipHandleH - 2,
-                                          hx + ClipHandleW, waveBottom - 2);
+                    var rect = new SKRect(hx, labelBottom - ClipHandleH - 2,
+                                          hx + ClipHandleW, labelBottom - 2);
                     canvas.DrawRoundRect(rect, 2, 2, handleFill);
-                    canvas.DrawText(clip.Name ?? "", hx + ClipHandleW + 3,
-                                    waveBottom - 5, nameClip);
+                    TimelineIcons.DrawSpeaker(canvas, hx + ClipHandleW + 3, labelBottom - 15, nameClip.Color);
+                    canvas.DrawText(clip.Name ?? "", hx + ClipHandleW + 18,
+                                    labelBottom - 5, nameClip);
                 }
             }
 
@@ -772,8 +765,10 @@ namespace ServoAnimator
             {
                 float px = XAtTime(_audioOffset);
                 if (px > -60 && px < width + 12)
-                    canvas.DrawText(PrimaryAudioName, px + 3, waveBottom - 5,
-                                    namePrimary);
+                {
+                    TimelineIcons.DrawSpeaker(canvas, px + 3, labelBottom - 15, namePrimary.Color);
+                    canvas.DrawText(PrimaryAudioName, px + 18, labelBottom - 5, namePrimary);
+                }
             }
         }
 
@@ -781,8 +776,8 @@ namespace ServoAnimator
         public AudioClipVisual ClipHandleAt(System.Windows.Point p)
         {
             if (!ShowsAudio) return null;
-            float waveBottom = WaveBottom;
-            if (p.Y < waveBottom - ClipHandleH - 4 || p.Y > waveBottom) return null;
+            float labelBottom = AudioLaneBottom;
+            if (p.Y < labelBottom - ClipHandleH - 4 || p.Y >= labelBottom) return null;
             foreach (var clip in AudioClips)
             {
                 float hx = XAtTime(clip.Start);
@@ -829,7 +824,13 @@ namespace ServoAnimator
                         canvas.DrawLine(x, mid - mx * half, x, Math.Max(mid - mn * half, mid - mx * half + 1), clip.Muted ? mutedWave : wave);
                     }
                 string label = clip.Name + (clip.Missing ? " (file missing)" : clip.Muted ? " (muted)" : clip.PeakMin == null ? " (no sound)" : "");
-                canvas.DrawText(label, Math.Max(rect.Left, TimelineLeftInset) + 4, mid + 4, name);
+                float labelX = Math.Max(rect.Left, TimelineLeftInset) + 4;
+                if (rect.Right - labelX >= 12)
+                {
+                    TimelineIcons.DrawFilm(canvas, labelX, mid - 6, name.Color);
+                    labelX += 15;
+                }
+                if (rect.Right - labelX >= 9) canvas.DrawText(label, labelX, mid + 4, name);
                 canvas.Restore();
             }
         }
@@ -837,7 +838,7 @@ namespace ServoAnimator
         /// <summary>The video bar under the point, or null.</summary>
         public VideoClipVisual VideoClipAt(System.Windows.Point p)
         {
-            if (!ShowsVideo || VideoClips.Count == 0 || p.Y < VideoLaneTop || p.Y > VideoLaneTop + VideoLaneHeight) return null;
+            if (!ShowsVideo || VideoClips.Count == 0 || p.Y < VideoLaneTop || p.Y >= VideoLaneTop + VideoLaneHeight) return null;
             return VideoClips.LastOrDefault(c => p.X >= XAtTime(c.Start) - 2 && p.X <= Math.Max(XAtTime(c.Start) + 3, XAtTime(c.Start + c.Duration)) + 2);
         }
 
@@ -867,7 +868,7 @@ namespace ServoAnimator
         }
 
         /// <summary>The draggable grab handle at the audio's start position
-        /// (top-left of the waveform). Dragging it shifts the audio to a new
+        /// in the audio lane. Dragging it shifts the audio to a new
         /// timeline offset - see the mouse handlers below.</summary>
         private void DrawOffsetHandle(SKCanvas canvas)
         {
@@ -944,7 +945,8 @@ namespace ServoAnimator
         private SKRect OffsetHandleRect()
         {
             float x = XAtTime(_audioOffset) - TimelineLeftInset;
-            return new SKRect(x, 1, x + HandleWidth, 1 + OffsetHandleHeight);
+            float bottom = AudioLaneBottom - 2;
+            return new SKRect(x, bottom - OffsetHandleHeight, x + HandleWidth, bottom);
         }
 
         /// <summary>
@@ -1045,8 +1047,11 @@ namespace ServoAnimator
             using var purpleOutline = new SKPaint { Color = new SKColor(225, 180, 255), Style = SKPaintStyle.Stroke, StrokeWidth = 3, IsAntialias = true };
 
             const float halfWidth = 6f;
-            foreach (var mv in BuildMarkerVisuals(width))
+            using var cueText = new SKPaint { Color = ThemeSk("PrimaryText", new SKColor(218, 225, 235)), TextSize = 10, IsAntialias = true };
+            var markers = BuildMarkerVisuals(width);
+            for (int i = 0; i < markers.Count; i++)
             {
+                var mv = markers[i];
                 bool collision = collisionTimes.Contains(ServoCommand.TimeKey(mv.Time));
                 bool highlighted = HighlightedControlMarkers.Contains(mv.Time);
                 SKColor groupColor;
@@ -1056,15 +1061,35 @@ namespace ServoAnimator
                 var outline = highlighted ? purpleOutline : IsMarkerSelected(mv.Time, ThreeLanes ? mv.Category : LaneFilter) ? selectedOutline : collision ? collisionOutline : normalOutline;
                 var stem = collision ? collisionStem : normalStem;
 
-                using var path = new SKPath();
-                path.MoveTo(mv.X - halfWidth, mv.BaseY);
-                path.LineTo(mv.X + halfWidth, mv.BaseY);
-                path.LineTo(mv.X, mv.TipY);
-                path.Close();
-                canvas.DrawPath(path, fill);
-                canvas.DrawPath(path, outline);
-                canvas.DrawLine(mv.X, mv.TipY, mv.X,
-                                (float)(ThreeLanes ? (mv.Category + 1) * ActualHeight / 3 : ActualHeight) - AxisHeight, stem);
+                if ((!ThreeLanes && LaneFilter < 0 || mv.Category == TimelineLanes.For(ServoNames.TvShow)) &&
+                    TvCueLabels.TryGetValue(mv.Time, out string tvFile))
+                {
+                    var bounds = new SKRect(mv.X - 6, mv.BaseY - 1, mv.X + 6, mv.TipY + 1);
+                    canvas.DrawRoundRect(bounds, 1.5f, 1.5f, fill);
+                    canvas.DrawRoundRect(bounds, 1.5f, 1.5f, outline);
+                    var color = fill.Color;
+                    var ink = color.Red * .2126 + color.Green * .7152 + color.Blue * .0722 > 140 ? SKColors.Black : SKColors.White;
+                    canvas.Save();
+                    canvas.Translate(mv.X - 4.5f, mv.BaseY - 1);
+                    canvas.Scale(.75f, .65f);
+                    TimelineIcons.DrawTv(canvas, 0, 0, ink);
+                    canvas.Restore();
+                    float nextX = i + 1 < markers.Count && markers[i + 1].Category == mv.Category ? markers[i + 1].X : width;
+                    if (nextX - mv.X >= cueText.MeasureText(tvFile) + 18)
+                        canvas.DrawText(tvFile, mv.X + 9, mv.TipY + 1, cueText);
+                }
+                else
+                {
+                    using var path = new SKPath();
+                    path.MoveTo(mv.X - halfWidth, mv.BaseY);
+                    path.LineTo(mv.X + halfWidth, mv.BaseY);
+                    path.LineTo(mv.X, mv.TipY);
+                    path.Close();
+                    canvas.DrawPath(path, fill);
+                    canvas.DrawPath(path, outline);
+                }
+                float stemEnd = CommandStemEnd(mv.Category);
+                if (stemEnd > mv.TipY) canvas.DrawLine(mv.X, mv.TipY, mv.X, stemEnd, stem);
             }
         }
 
@@ -1119,7 +1144,7 @@ namespace ServoAnimator
             // Grabbing the audio-offset handle starts a drag instead of a
             // cursor click.
             var hr = OffsetHandleRect();
-            if (ShowsAudio && pos.X >= hr.Left - 3 && pos.X <= hr.Right + 3 &&
+            if (ShowsAudio && HasPrimaryAudio && pos.X >= hr.Left - 3 && pos.X <= hr.Right + 3 &&
                 pos.Y >= hr.Top && pos.Y <= hr.Bottom)
             {
                 _draggingOffset = true;
@@ -1389,7 +1414,7 @@ namespace ServoAnimator
             // Show a horizontal-resize cursor when hovering the handle.
             var hr = OffsetHandleRect();
             var p = e.GetPosition(this);
-            Cursor = (ShowsAudio && p.X >= hr.Left - 3 && p.X <= hr.Right + 3 &&
+            Cursor = (ShowsAudio && HasPrimaryAudio && p.X >= hr.Left - 3 && p.X <= hr.Right + 3 &&
                       p.Y >= hr.Top && p.Y <= hr.Bottom)
                      ? System.Windows.Input.Cursors.SizeWE
                      : VideoClipAt(p) != null ? System.Windows.Input.Cursors.Hand

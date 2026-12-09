@@ -16,6 +16,7 @@ namespace ServoAnimator
         public string MoviePath { get; set; } = "";
         public string MovieDescription { get; set; } = "";
         public string MovieCreatedDate { get; set; } = "";
+        public MovieHardwareOutput MovieHardwareDefault { get; set; } = MovieHardwareOutput.UrdfOnly;
         public List<MovieSequenceItem> MovieItems { get; set; } = new();
         public int MovieSelectedIndex { get; set; } = -1;
         public double SequenceCursorTime { get; set; }
@@ -68,6 +69,7 @@ namespace ServoAnimator
                 MoviePath = RelativeOrEmpty(configFolder, MoviePath),
                 MovieDescription = MovieDescription,
                 MovieCreatedDate = MovieCreatedDate,
+                MovieHardwareDefault = MovieHardwareDefault,
                 MovieItems = (MovieItems ?? new List<MovieSequenceItem>())
                     .Where(i => ConfigPathService.IsWithin(configFolder, i.FilePath))
                     .Select(i => new MovieSequenceItem
@@ -77,6 +79,7 @@ namespace ServoAnimator
                         Description = i.Description,
                         IsLooping = i.IsLooping,
                         IdleMood = i.IdleMood,
+                        HardwareOutput = i.HardwareOutput,
                         Trigger = i.Trigger,
                     }).ToList(),
                 MovieSelectedIndex = MovieSelectedIndex,

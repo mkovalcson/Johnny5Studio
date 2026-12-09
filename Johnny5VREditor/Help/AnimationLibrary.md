@@ -56,4 +56,4 @@ While the URDF **Pose** editor is active, **Library +** appears above Collision 
 
 **Manage Library Backgrounds…** manages scenery presets. Loading one preserves the robot and its framing. Use names, categories and descriptions to organize the list.
 
-**Manage Library Scenes…** manages complete combinations of robot URDF, background, placement and camera. **Sequence Scene…** assigns a saved scene to the active sequence; save the sequence afterward. These controls are also available from **Config > URDF Scene Setup**.
+**Manage Library Scenes…** manages reusable background, placement, camera and prop settings. In **Sequence Setup**, choose **Apply scene preset…**, select the settings to apply, and save the sequence. Choose the robot independently in **Robot Model**.

@@ -49,6 +49,7 @@ public partial class MainWindow
         !IsEnabled || OwnedWindows.Cast<Window>().Any(ControllerDialogBlocks));
     private bool ControllerOutputAllowed(bool physical)
     {
+        if (physical && _movieHardwareSuppressed) return false;
         if (_meetingActive || _meetingPreviewFace) return !physical && !_safeguardHolding && !_speedCalibrationBusy;
         if (_recordingWindow != null && !RecordingController && !_recordingReplayOutput) return false;
         if (_safeguardHolding) return false;
@@ -75,7 +76,7 @@ public partial class MainWindow
         // transitions so a later render cannot integrate time spent blocked.
         ForEachHeadView(v => v.RefreshCalibratedMotionPermission());
     }
-    private bool PlaybackOutputAllowed(bool physical) => !(physical && _webcamOverdub != null) && !_speedCalibrationBusy && !_safeguardHolding && (!_controllerPlaybackSource.HasValue || FocusControlPolicy.Controller(
+    private bool PlaybackOutputAllowed(bool physical) => !(physical && (_movieHardwareSuppressed || _webcamOverdub != null)) && !_speedCalibrationBusy && !_safeguardHolding && (!_controllerPlaybackSource.HasValue || FocusControlPolicy.Controller(
         ControllerWindowActive, _focusControl.AllowsOutput(_controllerPlaybackSource.Value, physical),
         !IsEnabled || OwnedWindows.Cast<Window>().Any(ControllerDialogBlocks)));
     private void SetPlaybackControlSource(ControllerKind? source)

@@ -88,7 +88,7 @@ namespace ServoAnimator
             Grid.SetRow(_legend, 0);
             Grid.SetColumn(_legend, combined ? 1 : 0);
             _spline.ThreeLanes = split;
-            _spline.Margin = combined && !split ? new Thickness(0, 44, 0, 26) : new Thickness(0);
+            _spline.Margin = combined && !split ? new Thickness(0, SplineView.CombinedTopInset, 0, WaveformView.AxisHeight) : new Thickness(0);
             Panel.SetZIndex(_spline, combined ? 1 : 0);
             _spline.CombinedMode = combined;
             if (_audioHost.Children.OfType<WaveformView>().FirstOrDefault() is WaveformView waveform)

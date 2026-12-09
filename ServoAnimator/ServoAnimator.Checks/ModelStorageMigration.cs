@@ -59,7 +59,7 @@ internal static class ModelStorageMigration
             foreach (var model in request.Models)
             {
                 string source = Resolve(model.Source);
-                var builder = new ProjectPackage.Builder(root, modelTarget: model.Target);
+                var builder = new ProjectPackage.Builder(root, EditorPackages.Assets, modelTarget: model.Target);
                 builder.Collect(source, ProjectPackageKind.UrdfModel);
                 foreach (var item in builder.Sources.Values)
                 {
@@ -83,7 +83,7 @@ internal static class ModelStorageMigration
             foreach (var model in request.Models)
             {
                 string staged = ProjectPackage.Destination(staging, model.Target);
-                var graph = new ProjectPackage.Builder(staging, allowExternalAssets: false);
+                var graph = new ProjectPackage.Builder(staging, EditorPackages.Assets, allowExternalAssets: false);
                 graph.Collect(staged, ProjectPackageKind.UrdfModel);
                 if (ProjectPackage.ModelIdentity(staged) != ProjectPackage.ModelIdentity(Resolve(model.Source))) throw new InvalidDataException("Model identity changed.");
             }
